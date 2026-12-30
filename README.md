@@ -2,20 +2,22 @@
 
 面向两轮车的 Android 骑行仪表，支持七套主题、车辆数据、音乐控制和车机投屏。
 
-**[下载 AWAKEN 1.0.0](https://github.com/otsid/AWAKEN/releases/download/v1.0.0/AWAKEN-1.0.0.apk)**　·　[版本记录](https://github.com/otsid/AWAKEN/releases)　·　[校验值](https://github.com/otsid/AWAKEN/releases/download/v1.0.0/SHA256SUMS.txt)
+**[下载 AWAKEN 1.1.0](https://github.com/otsid/AWAKEN/releases/download/v1.1.0/AWAKEN-1.1.0.apk)**　·　[版本记录](https://github.com/otsid/AWAKEN/releases)　·　[校验值](https://github.com/otsid/AWAKEN/releases/download/v1.1.0/SHA256SUMS.txt)
 
 适用于 Android 8.0 及以上。请停车后安装、配对和设置路线。
 
+**1.1.0 更新**　新增 ESP32 仪表热点和多型号蓝牙只读车况。进入「设置 → 车辆连接 → 保护板 / 控制器 → 来源」选择连接方式。[查看型号和限制](#保护板和控制器) · [下载旧版 1.0.0](https://github.com/otsid/AWAKEN/releases/tag/v1.0.0)
+
 ## 下载还是自行编译？
 
-想直接使用，请下载上面的 **1.0.0 正式版**。本仓库的 `main` 提供 **1.1.0-dev 开发源码**，包含新的设备协议。两个版本可并存，应用数据互不共享。开发源码不能用于复现 1.0.0 的签名安装包。
+想直接使用，请下载上面的 **1.1.0 正式版**。本仓库的 `main` 提供 **1.1.0-dev 开发源码**。两个版本可并存，应用数据互不共享。开发源码不能用于复现 1.1.0 的签名安装包。
 
-| 功能 | 正式版 1.0.0 | 自行编译的 AWAKEN Dev |
+| 功能 | 正式版 1.1.0 | 自行编译的 AWAKEN Dev |
 | --- | --- | --- |
 | 极核云服务 | 车架号和车辆令牌 | 还需自行提供获授权的应用 ID 和接口密钥。仅记录本地骑行可只填车架号 |
 | 小牛和九号 | 支持账号密码登录和手填授权 | 在「账号」手填本人授权或导入 JSON，不含密码登录组件 |
 | 主题 | 正式版美术资源 | 保留主题布局，用代码绘制替代图像和动画，使用系统字体和 Oxanium |
-| 保护板和控制器 | 蚂蚁 ANT、APT F400 | 另有 [蓝牙扩展和 ESP32 热点](#保护板和控制器开发源码) |
+| 保护板和控制器 | [蓝牙直连和 ESP32 热点](#保护板和控制器) | 与正式版相同 |
 | 更新 | 应用内手动检查 GitHub 发行版 | 拉取源码后重新编译 |
 
 本项目按 [PolyForm Noncommercial 1.0.0](LICENSE) 公开源码，仅限非商业使用。第三方组件保留各自许可，详见 [署名与许可](NOTICE.md)。
@@ -42,15 +44,15 @@ gcc -std=c11 -O1 -Iapp/src/main/cpp/esp32 tests/EspProtocolCheck.c app/src/main/
 ./out/esp-check
 ```
 
-## 安装正式版 1.0.0
+## 安装正式版 1.1.0
 
-1. 下载 `AWAKEN-1.0.0.apk`。本版仅提供一个通用 APK。可用同一版本的 `SHA256SUMS.txt` 校验文件。
+1. 下载 `AWAKEN-1.1.0.apk`。已安装 1.0.0 正式版的用户可直接覆盖升级，无需卸载。可用同一版本的 `SHA256SUMS.txt` 校验文件。
 2. 在手机上打开 APK，按 Android 提示确认安装。若系统报告签名不匹配，请取消并核对文件来源。
 3. 打开「AWAKEN」。包名为 `io.github.otsid.awaken`，无需设为默认桌面。
 
 安装过同包名 7.x 测试包的用户请手动下载本次 APK 覆盖安装。内部版本号已递增，原测试包的更新检查可能无法识别新的版本系列。包名为 `local.roaddeck` 的测试应用可并存，数据相互独立。
 
-## 添加自己的车辆（正式版 1.0.0）
+## 添加自己的车辆（正式版 1.1.0）
 
 进入「设置 → 车辆连接 → 车辆选择」，选择品牌。三种品牌都保留 JSON 导入，也可以直接填写。
 
@@ -68,7 +70,7 @@ gcc -std=c11 -O1 -Iapp/src/main/cpp/esp32 tests/EspProtocolCheck.c app/src/main/
 
 AWAKEN 会先向极核核对车辆列表，验证通过后才替换原配置。可用数据取决于车辆、传感器和接口授权范围。「清除配置」会一并清除本机车架号和授权。
 
-## 保护板和控制器（开发源码）
+## 保护板和控制器
 
 在「设置 → 车辆连接」的「保护板」或「控制器」页点「来源」。两页可分开选择，切换会暂停该页原设备，切回时恢复原有绑定偏好。新增协议均待实车验证，读数只供参考，不能替代原厂仪表。
 
@@ -142,7 +144,7 @@ AWAKEN 会先向极核核对车辆列表，验证通过后才替换原配置。�
 - **九号车辆通信**　AWAKEN 将 [kxn/ninebot-recon](https://github.com/kxn/ninebot-recon) 的业务报文处理逻辑移植到 Java。该部分采用 MIT 许可证，版权归 kxn 所有。
 - **蚂蚁保护板**　蓝牙只读状态解析依据 [syssi/esphome-ant-bms](https://github.com/syssi/esphome-ant-bms) 的公开报文说明独立实现。
 - **二维码识别**　车机扫码使用 [ZXing Core 3.5.3](https://github.com/zxing/zxing)，采用 Apache 2.0 许可证。
-- **蓝牙和仪表热点**　感谢 [wintsa123/esp32BMSGPS](https://github.com/wintsa123/esp32BMSGPS/tree/5db82a3ea0867c92b9f5575ac783db9376b72c97)。开发源码移植了保护板和控制器协议，增加 Android 只读适配，并支持读取仪表热点状态。
+- **蓝牙和仪表热点**　感谢 [wintsa123/esp32BMSGPS](https://github.com/wintsa123/esp32BMSGPS/tree/5db82a3ea0867c92b9f5575ac783db9376b72c97)。AWAKEN 移植了保护板和控制器协议，增加 Android 只读适配，并支持读取仪表热点状态。
 - **仪表字体**　感谢 [Oxanium](https://github.com/sevmeyer/oxanium) 的字体作者。
 
 [查看完整署名和许可文件](NOTICE.md)。
