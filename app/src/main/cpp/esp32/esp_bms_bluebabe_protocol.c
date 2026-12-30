@@ -229,7 +229,7 @@ bool esp_bms_bluebabe_feed(uint8_t *stream,
                            size_t chunk_len,
                            esp_bms_bms_telemetry_t *telemetry)
 {
-    if (!stream || !stream_len || !chunk || !telemetry || chunk_len == 0U) {
+    if (!stream || !stream_len || !chunk || !telemetry) {
         return false;
     }
     if (stream_capacity < ESP_BMS_BLUEBABE_REQUEST_LEN) {

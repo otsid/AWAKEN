@@ -28,7 +28,7 @@ final class CastPanel {
         }
         if(backgroundResult==null)return;
         String result=backgroundResult;backgroundResult=null;
-        if(!active()&&!a.isFinishing()&&!a.roadMap.driving())showResult(null,result,false);
+        if(!active()&&!a.isFinishing()&&!a.roadMap.driving())showResult(null,result);
     }
     boolean carPlus(){return active()&&feed==Feed.PLUS;}
     boolean dashboard(){return active()&&feed==Feed.DECK;}
@@ -195,7 +195,7 @@ final class CastPanel {
                     if(!session.ready()){
                         pendingPxc=null;waiting=false;grant=null;feed=Feed.DECK;host=null;
                         session.log.end(session.status());session.close();
-                        showResult(session.conflict(),session.status(),session.offerRescan());return;
+                        showResult(session.conflict(),session.status());return;
                     }
                     launchStream();
                 });
@@ -204,12 +204,11 @@ final class CastPanel {
         }
         launchStream();
     }
-    private void showResult(PxcWire.Ports conflict,String message,boolean rescan){
+    private void showResult(PxcWire.Ports conflict,String message){
         if(conflict!=null){a.settings.car.portConflict(conflict);return;}
         DriveDialog.Builder result=new DriveDialog.Builder(a).setTitle("AE5 投屏已结束").setMessage(message)
             .setNegativeButton("关闭",null)
             .setPositiveButton("投屏记录",(d,i)->PxcLog.show(a));
-        if(rescan)result.setNeutralButton("现场重扫",(d,i)->a.settings.car.rescanInstrument());
         result.show();
     }
     private void launchStream(){
@@ -231,7 +230,7 @@ final class CastPanel {
             if(feed!=Feed.DECK&&!a.visible)backgroundResult=text;
             stopDesktop();
             if(a.visible&&source.trial()&&!a.roadMap.driving()&&!a.isFinishing()){
-                showResult(source.conflict(),text,false);
+                showResult(source.conflict(),text);
             }else if(a.visible)a.tell(text);
         });
         desktop=feed==Feed.PATTERN||feed==Feed.MIRROR?new CastStream(listener,pendingPxc,feed==Feed.MIRROR):
@@ -243,7 +242,7 @@ final class CastPanel {
         if(carPlus()&&!new CarHostLauncher(a).launch(host)){
             String reason="无法打开"+hostTitle()+"，请确认已启用车联服务";
             desktop.endTrial("[input] "+reason);
-            stopDesktop();showResult(null,reason,false);return;
+            stopDesktop();showResult(null,reason);return;
         }
         a.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if(!mirroring())desktop.start();

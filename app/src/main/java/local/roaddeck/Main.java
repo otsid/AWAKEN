@@ -609,10 +609,13 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
  }
  void chooseMapMode(){openMapPage(-1);}
  void launchMap(int provider,String uri){launchMap(provider,uri,null);}
- void launchMap(int provider,String uri,String alternate){
+ boolean tryLaunchMap(int provider,String uri){
   Intent intent=new Intent(Intent.ACTION_VIEW,Uri.parse(uri));
   if(provider!=0)intent.setPackage(Directions.PACKAGES[provider]);
-  try{startActivity(intent);}catch(ActivityNotFoundException|SecurityException ex){
+  try{startActivity(intent);return true;}catch(ActivityNotFoundException|SecurityException ex){return false;}
+ }
+ void launchMap(int provider,String uri,String alternate){
+  if(!tryLaunchMap(provider,uri)){
    if(alternate!=null){
     new DriveDialog.Builder(this).setTitle("当前地图不支持该操作").setMessage("是否在同一个地图应用内改为普通搜索？")
      .setPositiveButton("搜索",(d,i)->launchMap(provider,alternate)).setNegativeButton("取消",null).show();
@@ -654,6 +657,10 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   EditText field=new EditText(this);skins.font(field,0);field.setHint("输入地点或完整地址");field.setSingleLine();
   DriveDialog.Builder dialog=new DriveDialog.Builder(this).setView(field).setNegativeButton("取消",null);
   if(key==null){
+   if(provider==Directions.AMAP&&!settings.cast.active()&&settings.web.configured()){
+    field.setSaveEnabled(false);
+    dialog.setNeutralButton("Web 查地址",(d,i)->settings.web.ask(field.getText().toString().trim()));
+   }
    dialog.setTitle(Directions.NAMES[provider]+" · 搜索目的地").setPositiveButton("在地图中搜索",(d,i)->{
     String q=field.getText().toString().trim();if(!q.isEmpty()){confirmMapMode();launchMap(provider,Directions.search(provider,q,false));}
    });
@@ -780,10 +787,6 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
  protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
   if(request==CastPanel.MIRROR_REQUEST){settings.cast.consent(result,data);return;}
-  if(request==CarScanner.PHOTO){
-   if(result==RESULT_OK&&data!=null)settings.car.scanner.photo(data.getData());
-   return;
-  }
   if(request==RideJournal.PICK){vehicle.imports.journal.result(result,data);return;}
   VehicleCloudPage.ImportTarget target=VehicleCloudPage.ImportTarget.fromRequest(request);
   if(target!=null){vehicle.imports.result(target,result,data);return;}
@@ -799,7 +802,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   }
  };
  @Override protected void onStop(){
-  visible=false;gestures.cancel();weather.pause();settings.car.stop();
+  visible=false;gestures.cancel();weather.pause();settings.car.stop();settings.web.stop();
   desktop.bluetoothVisibility(false);
   if(casting()){
    settings.cast.hidden();
@@ -828,7 +831,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   }
  }
  @Override protected void onDestroy(){
-  if(settings!=null){settings.car.destroy();settings.cast.stop();}
+  if(settings!=null){settings.web.stop();settings.car.destroy();settings.cast.stop();}
   for(MotionDialog dialog:new ArrayList<>(dialogs))dialog.dismiss();
   if(mist!=null)mist.release();
   apps.destroy();

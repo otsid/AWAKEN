@@ -27,6 +27,7 @@ final class EspData {
         }
         return any;
     }
+    long stamp(int i){return values[i]==NONE?0:stamps[i];}
     int get(int i,long now){
         long age=now-stamps[i];
         return age>=0&&age<ttl?values[i]:NONE;

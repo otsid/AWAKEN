@@ -71,7 +71,7 @@ final class PlatformHub {
     void refreshSpeed(){
         if(a.speed==null||a.status==null)return;
         int gpsSpeed=running&&motionTime>=0&&SystemClock.elapsedRealtime()-motionTime<=FixPolicy.SPEED_MS?shownSpeed:-1;
-        int wheel=a.vehicle==null?-1:a.vehicle.displayWheel(gpsSpeed);
+        int wheel=a.vehicle==null?-1:a.vehicle.wheel.display(gpsSpeed);
         int km=wheel>=0?wheel:gpsSpeed;
         PressFeedback.text(a.speed,km<0?"—":Integer.toString(km));
         PressFeedback.text(a.status,wheel>=0?"轮速估算 · "+locationLabel:locationLabel);
@@ -87,6 +87,9 @@ final class PlatformHub {
             float delta=anchor==null?0:fix.distanceTo(anchor);
             shownSpeed=motion.observe(sample.time,fix.getSpeed(),error,fix.getAccuracy(),delta);
             if(motion.replaceAnchor())anchor=new Location(fix);
+            if(a.vehicle!=null&&motion.moving()&&!fix.isFromMockProvider())
+                a.vehicle.wheel.gps(now,sample.time,fix.getSpeed(),fix.getAccuracy(),
+                    fix.hasSpeedAccuracy()?fix.getSpeedAccuracyMetersPerSecond():0);
             if(shownSpeed>0&&motion.moving())a.record(fix);
             else a.prev=null;
         }
@@ -268,7 +271,7 @@ final class PlatformHub {
         String sky=observing&&now-lastUsedTime<5000?"卫星参与定位 "+used+" / 可见 "+inView:"暂无卫星统计";
         String mode=amapActive?"高德高精度融合定位":amapFallback?"高德不可用 · 已回退系统定位":"系统 GPS / 网络定位";
         String ttff=firstGps<0?"尚未取得精确 GPS":String.format(java.util.Locale.CHINA,"本次首次精确定位 %.1f 秒",firstGps/1000.0);
-        new DriveDialog.Builder(a).setTitle("定位状态").setMessage(mode+"\n"+age+"\n"+sky+"\n"+ttff+"\n\n车速由连续卫星测速和位移共同确认。静止或起步待确认时显示 0，无可靠测速显示 —。网络与缓存位置不计里程。")
+        new DriveDialog.Builder(a).setTitle("定位状态").setMessage(mode+"\n"+age+"\n"+sky+"\n"+ttff+"\n\nGPS 车速由卫星测速和位移共同确认。可在控制器页选择轮速估算，仅影响仪表显示。网络与缓存位置不计里程。")
             .setPositiveButton("知道了",null).setNeutralButton("系统定位",(d,i)->a.open(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))).show();
     }
     void stopAll(){stop();}

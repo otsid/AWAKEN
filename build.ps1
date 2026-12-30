@@ -16,7 +16,6 @@ try{
     $name="$($version.publicVersionName)-dev"
     $stage="out/build-$([Guid]::NewGuid().ToString('N'))"
     $null=New-Item -ItemType Directory -Force -Path "$stage/classes","$stage/tests","$stage/dex",'out/test-deps'
-    $qr=& ./tools/Resolve-ZXing.ps1
     $json='out/test-deps/android-json.jar'
     if(!(Test-Path $json)){
         Invoke-AwakenTool curl.exe -fsSL --max-time 120 'https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar' -o "$stage/json.jar"
@@ -29,8 +28,8 @@ try{
         "app/src/main/java/local/roaddeck/$file"
     }
     $sources+=@('app/src/public/java/local/roaddeck/PublicServices.java','config/example/RoadDeckLocal.java','config/example-login/VehicleLoginProvider.java')
-    Invoke-AwakenTool javac --release 8 '-Xlint:-options' -encoding UTF-8 -cp "$jar;$qr" -d "$stage/classes" @sources
-    $cp="$stage/classes;$json;$qr;$jar"
+    Invoke-AwakenTool javac --release 8 '-Xlint:-options' -encoding UTF-8 -cp "$jar" -d "$stage/classes" @sources
+    $cp="$stage/classes;$json;$jar"
     $tests=@(Get-ChildItem tests -Filter '*Check.java' -File)
     $files=@($tests.FullName)
     Invoke-AwakenTool javac --release 8 '-Xlint:-options' -encoding UTF-8 -cp $cp -d "$stage/tests" @files
@@ -42,7 +41,7 @@ try{
     Invoke-AwakenTool "$bt\aapt2.exe" compile --dir app/src/main/res -o "$stage/res.zip"
     Invoke-AwakenTool "$bt\aapt2.exe" link -I $jar "$stage/res.zip" --manifest app/src/main/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 35 --version-code $version.versionCode --version-name $name -o "$stage/base.apk"
     Invoke-AwakenTool jar cf "$stage/classes.jar" -C "$stage/classes" .
-    Invoke-AwakenTool "$bt\d8.bat" --lib $jar --min-api 26 --output "$stage/dex" "$stage/classes.jar" $qr
+    Invoke-AwakenTool "$bt\d8.bat" --lib $jar --min-api 26 --output "$stage/dex" "$stage/classes.jar"
     & ./tools/Build-Telemetry.ps1 -Stage $stage -Sdk $sdk -PublicApk
     Invoke-AwakenTool jar uf "$stage/base.apk" -C "$stage/dex" . -C "$stage/telemetry" lib -C app/src/main assets/awaken/edition -C app/src/main assets/licenses -C app/src/main assets/dials/mist/Oxanium.ttf -C app/src/main assets/dials/mist/OFL.txt
     Invoke-AwakenTool "$bt\zipalign.exe" -f -P 16 4 "$stage/base.apk" "$stage/aligned.apk"

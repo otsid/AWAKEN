@@ -15,7 +15,7 @@ final class CarDirect {
     private LinearLayout list;
     private boolean discovering,connecting,checking;
     private String target;
-    private CarCode scanned;
+    private CarCode savedDevice;
     private PxcPanel afterPairing;
     private int attempt;
     private final CarLink owner;
@@ -57,7 +57,7 @@ final class CarDirect {
         status.setText(step);PxcLog.group(a,step);
     }
     private void fail(String reason){
-        CarCode code=scanned;
+        CarCode code=savedDevice;
         String peer=CarPairing.retryTarget(target!=null?target:retryPeer,code==null?null:code.peer);
         boolean prompt=showing()&&a.visible&&!a.isFinishing()&&a.screen==5&&!a.roadMap.driving();
         PxcLog.group(a,reason+" · "+localStatus().replace('\n',' '));
@@ -81,18 +81,18 @@ final class CarDirect {
         return false;
     }
     void confirmTarget(String iface,java.net.InetAddress approved,Runnable ready){
-        readGroup((group,peer,phoneOwns,serial)->{
-            if(!iface.equals(group)||peer!=null&&!peer.equals(approved)||peer==null&&serial!=null){
+        readGroup((group,peer,phoneOwns)->{
+            if(!iface.equals(group)||peer!=null&&!peer.equals(approved)){
                 report("直连组或目标地址已变化，请重新核对");return;
             }
             ready.run();
         });
     }
     private interface GroupResult {
-        void accept(String iface,java.net.InetAddress peer,boolean phoneOwns,String serial);
+        void accept(String iface,java.net.InetAddress peer,boolean phoneOwns);
     }
     void forTrial(PxcPanel panel){
-        readGroup((iface,peer,owner,serial)->panel.direct(iface,peer,owner,serial,target,ownerName));
+        readGroup((iface,peer,owner)->panel.direct(iface,peer,owner,target,ownerName));
     }
     private String ownerName;
     private void readGroup(GroupResult result){
@@ -112,13 +112,11 @@ final class CarDirect {
                             if(Build.VERSION.SDK_INT>=35)peer=client.getIpAddress();
                             break;
                         }
-                        String serial=scanned!=null&&target!=null&&target.equalsIgnoreCase(scanned.peer)
-                            ?scanned.serial:null;
                         if(g.getInterface()==null||g.getInterface().isEmpty()){
                             report("系统尚未提供直连接口");return;
                         }
                         ownerName=!info.isGroupOwner&&g.getOwner()!=null?g.getOwner().deviceName:null;
-                        result.accept(g.getInterface(),peer,info.isGroupOwner,serial);
+                        result.accept(g.getInterface(),peer,info.isGroupOwner);
                     });
                 }catch(RuntimeException e){report("无法读取直连地址");}
             });
@@ -144,11 +142,11 @@ final class CarDirect {
     void open(CarCode code,PxcPanel panel,String retry){
         if(!supported()){a.tell("本机不支持 Wi-Fi Direct");return;}
         if(dialog!=null)return;
-        if(code!=null&&!CarPairing.usablePeer(code.peer)){report("直连码设备地址不可用，请重新扫码");return;}
-        if(!active())scanned=code;
+        if(code!=null&&!CarPairing.usablePeer(code.peer)){report("已存地址不可用，请重新选择本车");return;}
+        if(!active())savedDevice=code;
         else if(code!=null){
             if(!target.equalsIgnoreCase(code.peer)){report("请先断开其他直连设备");return;}
-            scanned=code;
+            savedDevice=code;
         }
         retryPeer=retry;
         if(retry!=null)PxcLog.group(a,"用户重试 · 仅匹配上次选择的车机");
@@ -192,7 +190,7 @@ final class CarDirect {
                         }else a.add(list,a.button("断开本次直连",0x18ffffff,Main.WHITE,v->disconnect()),0,48);
                     }else if(code==null&&retryPeer==null&&target==null&&!g.isGroupOwner()&&g.getOwner()!=null&&
                             CarPairing.usablePeer(g.getOwner().deviceAddress)){
-                        // With no QR or previous selection, only the rider can select this peer.
+                        // With no previous selection, only the rider can select this peer.
                         WifiP2pDevice peer=g.getOwner();
                         String address=peer.deviceAddress;
                         progress("已有直连 · 仅在核对是本车后使用");
@@ -225,8 +223,8 @@ final class CarDirect {
     }
     private void discover(int id){
         status.setText(retryPeer!=null?"重新搜索 · 只匹配上次选择的车机":
-            scanned==null?"搜索中 · 请在车机开启直连，只选自己的设备":"搜索中 · 仅显示与所选地址匹配的车机");
-        PxcLog.group(a,scanned==null?"正在搜索附近直连设备":"正在匹配所选车机");
+            savedDevice==null?"搜索中 · 请在车机开启直连，只选自己的设备":"搜索中 · 仅显示与所选地址匹配的车机");
+        PxcLog.group(a,savedDevice==null?"正在搜索附近直连设备":"正在匹配所选车机");
         try{
             discovering=true;
             manager.discoverPeers(channel,new WifiP2pManager.ActionListener(){
@@ -272,14 +270,14 @@ final class CarDirect {
                     if(!current(id)||!discovering||!showing())return;
                     for(WifiP2pDevice p:peers.getDeviceList()){
                         String address=p.deviceAddress;
-                        if(scanned!=null&&!scanned.peer.equalsIgnoreCase(address))continue;
+                        if(savedDevice!=null&&!savedDevice.peer.equalsIgnoreCase(address))continue;
                         if(retryPeer!=null&&!CarPairing.samePeer(retryPeer,address))continue;
                         if(!CarPairing.usablePeer(address)||
                                 list.findViewWithTag(address.toUpperCase(java.util.Locale.ROOT))!=null)continue;
                         final String label=peerLabel(p);
                         TextView button=a.button(label,0x18ffffff,Main.WHITE,v->confirm(label,address));
                         button.setTag(address.toUpperCase(java.util.Locale.ROOT));a.add(list,button,0,48);
-                        // A scanned MAC names one device. Offer pairing once, never connect silently.
+                        // A saved MAC names one device. Offer pairing once, never connect silently.
                         if(afterPairing!=null||retryPeer!=null){
                             progress(retryPeer==null?"已匹配所选设备 · 请在手机上点「连接」":"已匹配上次选择的车机 · 请确认连接");
                             confirm(label,address);return;
@@ -421,7 +419,7 @@ final class CarDirect {
         if(target==null)release();
     }
     private void release(){
-        attempt++;target=null;scanned=null;checking=borrowed=false;
+        attempt++;target=null;savedDevice=null;checking=borrowed=false;
         if(channel!=null&&Build.VERSION.SDK_INT>=27)try{channel.close();}catch(RuntimeException ignored){}
         channel=null;
     }

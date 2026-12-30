@@ -20,6 +20,8 @@ void awaken_fardriver_begin_notification(void);
 void awaken_suniu_begin_notification(void);
 void awaken_yuanqu_foc_begin_notification(void);
 void awaken_hobbywing_begin_notification(void);
+void awaken_datai_begin_notification(void);
+void awaken_zhike_begin_notification(void);
 static uint8_t stream[2048];
 static size_t used;
 static bool em02;
@@ -54,7 +56,7 @@ static size_t request(int id, unsigned step, bool online, unsigned elapsed, uint
     if (!p) return 0;
     // Handshake-dependent parsers advance only on a valid reply.
     bool start = step == 0 || (!online && (id == 6 || id == 9 || id == 10 ||
-                 id == 12 || id == 17 || id == 18));
+                 id == 12 || id == 18));
     bool ok = start ? p->build_start(step, out, &n) : p->build_poll(step, elapsed, out, &n);
     if (id == 7 && start) esp_bms_ctrl_yanxin_set_password(NULL);
     return ok && n <= ESP_BMS_CTRL_FRAME_MAX_LEN ? n : 0;
@@ -93,24 +95,36 @@ enum { SOC, MV, CENTI_A, TEMP, DELTA, RPM, SPEED, GEAR, POWER, MOTOR, THROTTLE, 
 static bool decode(int id, const uint8_t *data, size_t len, int *v) {
     for (int i = 0; i < COUNT; i++) v[i] = INT_MIN;
     if (id >= 101) {
-        esp_bms_bms_telemetry_t b = {0};
-        if (!battery(id, data, len, &b)) return false;
-        unsigned f = b.partial ? b.present_fields : UINT32_MAX;
-        if (f & ESP_BMS_BMS_FIELD_SOC) v[SOC] = b.soc_percent;
-        if (f & ESP_BMS_BMS_FIELD_PACK_VOLTAGE) v[MV] = b.pack_voltage_mv;
-        if (f & ESP_BMS_BMS_FIELD_CURRENT) v[CENTI_A] = b.current_deci_amps * 10;
-        if ((f & ESP_BMS_BMS_FIELD_DELTA_CELL) && (b.partial || b.min_cell_voltage_mv))
-            v[DELTA] = b.delta_cell_voltage_mv;
-        if (f & ESP_BMS_BMS_FIELD_TEMPERATURES)
-            for (unsigned i = 0; i < ESP_BMS_BMS_PROTOCOL_TEMP_MAX_COUNT; i++)
-                if (b.temperature_valid[i] && b.temperatures_celsius[i] > v[TEMP])
-                    v[TEMP] = b.temperatures_celsius[i];
+        // Consume the notification once, then drain complete pages without
+        // appending bytes. Keep any trailing fragment for the next notification.
+        size_t before;
+        do {
+            before = used + len;
+            esp_bms_bms_telemetry_t b = {0};
+            if (!battery(id, data, len, &b)) break;
+            unsigned f = b.partial ? b.present_fields : UINT32_MAX;
+            if (f & ESP_BMS_BMS_FIELD_SOC) v[SOC] = b.soc_percent;
+            if (f & ESP_BMS_BMS_FIELD_PACK_VOLTAGE) v[MV] = b.pack_voltage_mv;
+            if (f & ESP_BMS_BMS_FIELD_CURRENT) v[CENTI_A] = b.current_deci_amps * 10;
+            if ((f & ESP_BMS_BMS_FIELD_DELTA_CELL) && (b.partial || b.min_cell_voltage_mv))
+                v[DELTA] = b.delta_cell_voltage_mv;
+            if (f & ESP_BMS_BMS_FIELD_TEMPERATURES) {
+                v[TEMP] = INT_MIN;
+                for (unsigned i = 0; i < ESP_BMS_BMS_PROTOCOL_TEMP_MAX_COUNT; i++)
+                    if (b.temperature_valid[i] && b.temperatures_celsius[i] > v[TEMP])
+                        v[TEMP] = b.temperatures_celsius[i];
+            }
+            len = 0;
+        } while (id <= 108 && used && used < before);
+        if (id == 107 && !em02) return false;
     } else {
         const esp_bms_ctrl_protocol_t *p = esp_bms_ctrl_protocol_get(id);
         switch (id) {
             case 1: awaken_fardriver_begin_notification(); break;
             case 3: awaken_yuanqu_foc_begin_notification(); break;
             case 6: awaken_suniu_begin_notification(); break;
+            case 5: awaken_datai_begin_notification(); break;
+            case 11: awaken_zhike_begin_notification(); break;
             case 16: awaken_hobbywing_begin_notification(); break;
         }
         if (!p || !p->feed(data, len) || (id == 7 && !awaken_yanxin_ready())) return false;

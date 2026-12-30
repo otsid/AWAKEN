@@ -43,6 +43,12 @@ public class DirectionsCheck {
         check(!handoff.contains("slat=")&&!handoff.contains("slon=")&&!handoff.contains("key="));
         check(Directions.amapFromMap(30,120,bike).endsWith("&dev=0&t=3&rideType=bike"));
         check(Directions.amapFromMap(30,120,car).endsWith("&dev=0&t=0&m=0"));
+        String target="?sourceApplication=AWAKEN&lat=30.123456&lon=120.654321&dev=0";
+        check(Directions.amapNavigation(30.123456,120.654321,electric).equals("amapuri://rideNavi"+target+"&rideType=elebike"));
+        check(Directions.amapNavigation(30.123456,120.654321,bike).equals("amapuri://rideNavi"+target+"&rideType=bike"));
+        check(Directions.amapNavigation(30.123456,120.654321,car).equals("androidamap://navi"+target+"&style=0"));
+        try{Directions.amapNavigation(Double.NaN,120,bike);throw new AssertionError("invalid coordinates");}
+        catch(IllegalArgumentException expected){}
         double[] start={31,121};
         check(Directions.route(1,30,120,"家",null,electric).endsWith("&dev=1&t=3&rideType=elebike"));
         check(Directions.route(1,30,120,"家",null,bike).endsWith("&dev=1&t=3&rideType=bike"));

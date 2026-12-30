@@ -187,10 +187,10 @@ bool esp_bms_daly_feed(uint8_t *stream,
                        size_t chunk_len,
                        esp_bms_bms_telemetry_t *telemetry)
 {
-    if (!stream || !stream_len || !chunk || !telemetry || chunk_len == 0U) {
+    if (!stream || !stream_len || !chunk || !telemetry || chunk_len > stream_capacity) {
         return false;
     }
-    if (*stream_len + chunk_len > stream_capacity) {
+    if (*stream_len > stream_capacity - chunk_len) {
         *stream_len = 0U;
     }
     memcpy(stream + *stream_len, chunk, chunk_len);

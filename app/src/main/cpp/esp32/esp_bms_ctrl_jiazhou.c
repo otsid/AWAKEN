@@ -324,39 +324,33 @@ static bool jiazhou_mp_array_header(jiazhou_mp_t *parser, size_t *count)
 
 static void jiazhou_decode_monitor(const int32_t *values, const bool *valid)
 {
-    if (valid[0]) {
-        if (values[0] < 0) {
-            s_state.voltage_valid = false;
-        } else {
-            s_state.voltage_deci_v = (uint16_t)(values[0] > 6553 ? 6553 : values[0]) * 10U;
-            s_state.voltage_valid = true;
-        }
+    // Each monitor response is a complete snapshot. Never reuse nil/error fields.
+    memset(&s_state, 0, sizeof(s_state));
+    if (valid[0] && values[0] > 0 && values[0] <= 650) {
+        s_state.voltage_deci_v = (uint16_t)(values[0] * 10);
+        s_state.voltage_valid = true;
     }
-    if (valid[1]) {
+    if (valid[1] && values[1] >= -3000 && values[1] <= 3000) {
         s_state.current_centi_a = values[1] * 100;
         s_state.current_valid = true;
     }
-    if (valid[2]) {
-        if (values[2] < 0) {
-            s_state.rpm_valid = false;
-        } else {
-            s_state.rpm = (uint16_t)(values[2] > 65535 ? 65535 : values[2]);
-            s_state.rpm_valid = true;
-        }
+    if (valid[2] && values[2] >= 0 && values[2] <= UINT16_MAX) {
+        s_state.rpm = (uint16_t)values[2];
+        s_state.rpm_valid = true;
     }
-    if (valid[3]) {
+    if (valid[3] && values[3] >= -60 && values[3] <= 250) {
         s_state.motor_temp_c = (int16_t)values[3];
         s_state.motor_temp_valid = true;
     }
-    if (valid[5]) {
+    if (valid[5] && values[5] >= -60 && values[5] <= 250) {
         s_state.controller_temp_c = (int16_t)values[5];
         s_state.controller_temp_valid = true;
     }
-    if (valid[6]) {
+    if (valid[6] && values[6] >= 0 && values[6] <= UINT16_MAX) {
         s_state.fault_code = (uint16_t)(values[6] & 0xFFFF);
         s_state.fault_valid = true;
     }
-    if (valid[7]) {
+    if (valid[7] && values[7] >= 0 && values[7] <= UINT8_MAX) {
         s_state.gear = (uint8_t)(values[7] & 0xFF);
         s_state.gear_valid = true;
     }

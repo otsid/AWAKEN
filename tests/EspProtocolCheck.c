@@ -4,7 +4,152 @@
 #include <assert.h>
 #include <stdio.h>
 
+// Synthetic F400-shaped responses with fixed A8 checksum bytes. No device data.
+static void check_f400(void) {
+    const int id = ESP_BMS_CTRL_TYPE_APT_A8;
+    uint8_t out[ESP_BMS_CTRL_FRAME_MAX_LEN];
+    int v[COUNT];
+    uint8_t init[50] = {0xa8,1,2,0x22,10,42,[48]=0x95,0x8a};
+    uint8_t live[39] = {0xa8,1,2,0x24,1,31,31,3,38,0,241,255,76,80,0,0,85,0,2,0x12,[37]=0x2d,0x5a};
+    const uint8_t poll[] = {0xa8,2,1,0x24,1,0x1b,0x8c,0x95};
+    for (size_t split = 1; split < sizeof(live); ++split) {
+        reset(id, NULL, 0);
+        assert(request(id, 2, false, 0, out) == 8 && out[5] == 0x1f);
+        init[49] ^= 1;
+        assert(!decode(id, init, sizeof(init), v));
+        assert(request(id, 2, false, 0, out) == 8 && out[5] == 0x1f);
+        init[49] ^= 1;
+        assert(!decode(id, init, split, v));
+        assert(!decode(id, init+split, sizeof(init)-split, v));
+        assert(request(id, 2, false, 0, out) == sizeof(poll) && !memcmp(out,poll,sizeof(poll)));
+        assert(!decode(id, live, split, v));
+        assert(decode(id, live+split, sizeof(live)-split, v));
+        assert(v[MV]==79900 && v[CENTI_A]==380 && v[RPM]==15);
+        assert(v[TEMP]==21 && v[MOTOR]==25 && v[GEAR]==2 && v[SPEED]==INT_MIN);
+        assert(!decode(id, init, sizeof(init), v));
+        assert(request(id, 4, true, 0, out) == sizeof(poll) && !memcmp(out,poll,sizeof(poll)));
+        live[38] ^= 1;
+        assert(!decode(id, live, sizeof(live), v));
+        live[38] ^= 1;
+    }
+    uint8_t joined[89];
+    memcpy(joined, live, sizeof(live));
+    memcpy(joined+sizeof(live), init, sizeof(init));
+    assert(decode(id, joined, sizeof(joined), v) && v[MV]==79900);
+    reset(id, NULL, 0);
+    puts("APT A8: F400 init, poll, fragmented and joined frames, bad checksums and reset passed");
+}
+
+static void sum8(uint8_t *p, size_t n) {
+    p[n-1] = 0;
+    for (size_t i=0; i<n-1; i++) p[n-1] += p[i];
+}
+
+static void check_bluelive(void) {
+    int v[COUNT];
+    uint8_t blue[56] = {0x55,0xe0,2,[13]=0xfa,0x43,[17]=0x70,0x42,[21]=0x20,0xc0};
+    sum8(blue,sizeof(blue));
+    reset(2,NULL,0);
+    assert(!decode(2,blue,15,v));
+    assert(decode(2,blue+15,41,v) && v[MV]==60000 && v[CENTI_A]==-250 && v[RPM]==500);
+    blue[55] ^= 1;
+    assert(!decode(2,blue,sizeof(blue),v));
+}
+
+static void check_datai(void) {
+    int v[COUNT];
+    uint8_t combined[42] = {1,5,2,0,0,28,12,0,0x58,2,[35]=1,5,2,1,0,0,9};
+    sum8(combined,35);
+    reset(5,NULL,0);
+    assert(decode(5,combined,sizeof(combined),v) && v[MV]==60000 && v[SPEED]==120);
+    assert(!decode(5,combined+35,7,v));
+    combined[38]=0;
+    sum8(combined+35,7);
+    assert(!decode(5,combined+35,7,v));
+}
+
+static void check_zhike(void) {
+    uint8_t buf[71]={0xaa,0x13,0,[65]=0xff,0xff,0xaa,0x13,0,1};
+    int v[COUNT];
+    reset(11,NULL,0);
+    assert(decode(11,buf,sizeof(buf),v) && v[CENTI_A]==0);
+    assert(!decode(11,buf+67,4,v));
+    assert(decode(11,buf,67,v) && v[CENTI_A]==0);
+}
+
+static void check_jiazhou(void) {
+    int v[COUNT];
+    uint8_t page[]={0x60,0xa4,0,9,0x98,60,15,10,40,0,41,0,2};
+    reset(14,NULL,0);
+    assert(decode(14,page,sizeof(page),v) && v[POWER]==900 && v[MOTOR]==40);
+    page[6]=page[8]=0xc0;
+    assert(decode(14,page,sizeof(page),v) && v[MV]==60000 && v[CENTI_A]==INT_MIN &&
+           v[POWER]==INT_MIN && v[MOTOR]==INT_MIN);
+    uint8_t invalid[]={0x60,0xa4,0,17,0x98,60,0xce,0x7f,0xff,0xff,0xff,10,0xce,0,0xff,0xff,0xff,0,41,0,2};
+    assert(decode(14,invalid,sizeof(invalid),v) && v[CENTI_A]==INT_MIN && v[MOTOR]==INT_MIN);
+}
+
+static void crc_tail(uint8_t *frame, size_t n) {
+    unsigned crc=0xffff;
+    for (size_t i=1;i<n-2;i++) {
+        crc ^= frame[i];
+        for (int bit=0;bit<8;bit++) crc=(crc>>1)^((crc&1)?0xa001:0);
+    }
+    frame[n-2]=crc;
+    frame[n-1]=crc>>8;
+}
+
+static void check_yanxin(void) {
+    int v[COUNT];
+    uint8_t out[ESP_BMS_CTRL_FRAME_MAX_LEN];
+    uint8_t ack[14]={0xaa,12,0,0,1,0x1f};
+    uint8_t live[46]={0xaa,44,0,0,1,1,[12]=0x58,2};
+    crc_tail(ack,sizeof(ack));
+    crc_tail(live,sizeof(live));
+    reset(7,(const uint8_t *)"test",4);
+    assert(request(7,0,false,0,out));
+    assert(!decode(7,live,sizeof(live),v));
+    assert(!decode(7,ack,sizeof(ack),v));
+    assert(request(7,1,false,0,out));
+    assert(decode(7,live,sizeof(live),v) && v[MV]==60000);
+    assert(!decode(7,ack,sizeof(ack),v));
+    reset(7,NULL,0);
+    assert(!decode(7,ack,sizeof(ack),v) && !request(7,1,false,0,out));
+}
+
+static void check_auto(void) {
+    int v[COUNT];
+    uint8_t init[50]={0xa8,1,2,0x22,10,42,[48]=0x95,0x8a};
+    uint8_t out[ESP_BMS_CTRL_FRAME_MAX_LEN];
+    reset(17,NULL,0);
+    assert(!decode(17,init,sizeof(init),v));
+    for (int step=1;step<10;step++)
+        assert(request(17,step,false,0,out)==8 && out[0]==0xa8 && out[5]==0x1b);
+}
+
+static void check_joined(void) {
+    int v[COUNT];
+    uint8_t pages[60]={0x55,20,0x84,16,0,10,0,1,0,[19]=0xaa,
+                      0x55,20,0x83,0,77,0x17,0x70,[39]=0xaa,
+                      0x55,20,0x83,0,78,0x17,0x70,[59]=0xaa};
+    reset(108,NULL,0);
+    assert(decode(108,pages,40,v) && v[SOC]==77);
+    reset(108,NULL,0);
+    assert(decode(108,pages,55,v) && v[SOC]==77);
+    assert(decode(108,pages+55,5,v) && v[SOC]==78);
+    assert(decode(108,pages,sizeof(pages),v) && v[SOC]==78);
+    assert(!decode(108,pages,20,v));
+}
+
 int main(void) {
+    check_bluelive();
+    check_datai();
+    check_zhike();
+    check_jiazhou();
+    check_yanxin();
+    check_auto();
+    check_joined();
+    check_f400();
     uint8_t out[ESP_BMS_CTRL_FRAME_MAX_LEN] = {0};
     int v[COUNT];
     const uint8_t digits[] = {1, 2, 3, 4, 5, 6};

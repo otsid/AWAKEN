@@ -139,7 +139,7 @@ final class PxcLog {
         String report=text.toString().trim();
         DriveDialog.Builder dialog=new DriveDialog.Builder(a).setTitle("投屏记录")
             .setNegativeButton("关闭",null);
-        if(report.isEmpty())dialog.setMessage("暂无记录。请先在仪表开启投屏，扫码或连上车机热点，再点「开始投屏」。");
+        if(report.isEmpty())dialog.setMessage("暂无记录。请先在仪表开启投屏，连接车机热点或使用 Wi-Fi 直连，再点「开始投屏」。");
         else dialog.setMessage(report).setPositiveButton("复制记录",(d,i)->{
             ClipboardManager cb=a.getSystemService(ClipboardManager.class);
             cb.setPrimaryClip(ClipData.newPlainText("AE5 投屏记录",report));

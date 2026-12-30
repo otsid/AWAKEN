@@ -25,6 +25,7 @@ final class Preferences {
         p.kind=CastPage.Kind.SETTINGS;p.index=group;
         for(int i=0;i<GROUPS.length;i++)p.tabs.add(GROUPS[i],"",i==group);
         for(Entry e:entries){
+            if(e.value==webState)continue; // Phone-only key management.
             if(e.glyph==null){
                 e.glyph=ui.symbol(e.icon,ui.accent,20);
                 e.glyph.setBounds(0,0,32,32);
@@ -34,12 +35,14 @@ final class Preferences {
     }
     private boolean compact;
     private TextView home,gps,fusion,map,embedded,guide,play,motion;
+    final AmapWebPage web;
+    private TextView webState;
     final CastPanel cast;
     final CarLink car;
     private final AppEdition edition;
     private final String version;
     Preferences(Main main){
-        a=main;cast=new CastPanel(main);car=new CarLink(main);
+        a=main;web=new AmapWebPage(a);cast=new CastPanel(main);car=new CarLink(main);
         AppEdition installed=AppEdition.PERSONAL;
         try(java.io.InputStream stream=a.getAssets().open(AppEdition.ASSET)){
             installed=AppEdition.read(stream);
@@ -91,6 +94,7 @@ final class Preferences {
             set(home,a.prefs.getBoolean("desktop.map",false)?(RoadMap.EXTERNAL_ONLY?"导航":"地图"):"仪表");
             set(motion,a.motion.summary());
         }else if(group==1){
+            set(webState,web.status());
             set(map,Directions.NAMES[a.mapIndex()]);
             set(embedded,RoadMap.EXTERNAL_ONLY?a.travelMode().label:a.roadMap.enabled()?"已开启":a.roadMap.bundled()?"待启用":"待配置");
             set(guide,!a.prefs.getBoolean("guideConsent",false)?"已关闭":a.allowed()?"已开启":"待授权");
@@ -127,7 +131,7 @@ final class Preferences {
         scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         root.addView(scroll,stacked?new LinearLayout.LayoutParams(-1,0,1):new LinearLayout.LayoutParams(0,-1,3.7f));
         body=a.box(false,0,0);
-        body.setMinimumHeight(a.dp(group==0?174:group==2?270:216));
+        body.setMinimumHeight(a.dp(group==0?174:270));
         scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         if(group==0){
             feature();
@@ -160,6 +164,7 @@ final class Preferences {
             if(RoadMap.EXTERNAL_ONLY)card(row,Icon.INFO,"导航说明",a::externalGuideHelp);
             else fusion=card(row,Icon.FUSION,"高德融合",a::fusedLocationDialog);
             card(row,Icon.INFO,"定位详情",a.hub::details);
+            webState=card(row(),Icon.MAP,"高德 Web 服务 Key",web::settings);
         }else{
             LinearLayout row=row();
             card(row,Icon.CONTROL,"控制中心",a.desktop::controls);

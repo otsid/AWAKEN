@@ -76,7 +76,7 @@ final class PxcSession implements Closeable {
     private void requireNetwork()throws IOException{
         if(closed)throw new IOException("closed");
         if(originalNetwork())return;
-        fail("[network] 所选网络、地址或网关已变化，请重新连接本车"+(mode==Mode.ZEEHO?"":"并扫码"));
+        fail("[network] 所选网络、地址或网关已变化，请重新连接本车网络");
         throw new IOException("network changed");
     }
     private void checkNetwork()throws IOException{
@@ -117,22 +117,14 @@ final class PxcSession implements Closeable {
     }
     private final String expectedSerial,selectedName;
     private final boolean verifySerial;
-    private volatile boolean offerRescan;
-    boolean offerRescan(){return offerRescan;}
     private final CountDownLatch verified=new CountDownLatch(1);
-    private Runnable verifiedAction,routeReadyAction;
+    private Runnable routeReadyAction;
     synchronized void onNativeRouteReady(Runnable action){
         if(!closed&&mode==Mode.ZEEHO&&directInterface!=null)routeReadyAction=action;
-    }
-    synchronized void onSerialVerified(Runnable action){
-        if(!closed&&verifySerial&&expectedSerial!=null)verifiedAction=action;
     }
     private synchronized void serialAccepted(){
         if(closed||verified.getCount()==0)return;
         verified.countDown();
-        Runnable action=verifiedAction;
-        verifiedAction=null;
-        if(action!=null)action.run();
     }
     private final NsdManager nsd;
     private final List<Closeable> owned=new ArrayList<>();
@@ -161,7 +153,8 @@ final class PxcSession implements Closeable {
     // Socket identity distinguishes the active channel from its retiring worker.
     private Socket mediaSocket,video,encodingVideo;
     private ScheduledFuture<?> mediaExpiry;
-    private boolean videoHeader,mediaReady;
+    // The wire prefix belongs to a video socket, while each encoder restart needs a key frame.
+    private boolean prefixPending,keyFramePending,mediaReady;
     private int mediaEpoch,encodingEpoch;
     private final Object videoWrites=new Object();
     private final CountDownLatch stopped=new CountDownLatch(1);
@@ -208,7 +201,7 @@ final class PxcSession implements Closeable {
     void finish(){shutdown(true);}
     private synchronized void shutdown(boolean normal){
         if(closed)return;
-        closed=true;streaming=false;verifiedAction=null;stopped.countDown();notifyAll();
+        closed=true;streaming=false;stopped.countDown();notifyAll();
         for(CountDownLatch l:new CountDownLatch[]{announced,identity,mirror,verified,started,connected})l.countDown();
         OutputStream out=reverse;
         if(normal&&mode==Mode.ZEEHO&&out!=null){
@@ -402,7 +395,7 @@ final class PxcSession implements Closeable {
             if(mode==Mode.ZEEHO)log.step("[control] 极核原生协议 · 核对仪表能力和媒体会话回显");
             if(verifySerial){
                 if(!androidMode||expectedSerial==null||!originalNetwork()){
-                    fail("[network] 扫码时选择的热点已变化，请重新连接本车热点并扫码");throw new IOException("network changed");
+                    fail("[network] 已存热点连接已变化，请重新连接本车热点");throw new IOException("network changed");
                 }
                 log.step("[serial] 已启用本车核对，等待仪表发送序列号请求");
             }
@@ -532,7 +525,7 @@ final class PxcSession implements Closeable {
         return bytes(response.toString());
     }
     private final Object identityLock=new Object(),mirrorLock=new Object();
-    private static SerialCheck serialRequest(Mode mode,String scanned,Frame frame){
+    private static SerialCheck serialRequest(Mode mode,String expected,Frame frame){
         String body=frame.text();
         if(body.trim().isEmpty())return SerialCheck.empty();
         // Frame.text removes terminal padding. An embedded NUL must not hide a second value.
@@ -541,7 +534,7 @@ final class PxcSession implements Closeable {
             org.json.JSONTokener tokens=new org.json.JSONTokener(body);
             JSONObject request=new JSONObject(tokens);
             if(tokens.nextClean()!=0)return SerialCheck.malformed();
-            return new SerialCheck(mode,scanned,request.opt("sn"),
+            return new SerialCheck(mode,expected,request.opt("sn"),
                 request.has("client_set"),request.opt("client_set"));
         }catch(org.json.JSONException malformed){
             // The parser message may contain the entire request.
@@ -550,7 +543,6 @@ final class PxcSession implements Closeable {
     }
     private synchronized void rejectSerial(SerialCheck check){
         if(closed)return;
-        offerRescan=check.rescan&&wifi()&&directInterface==null;
         error=check.failure();
         // Finalize with the enum only. Later UI cleanup must not replace it with the dialog text.
         log.end(check.diagnostic());
@@ -786,7 +778,7 @@ final class PxcSession implements Closeable {
         encodingVideo=video;
         requests=new DataInputStream(video.getInputStream());
         frames=new DataOutputStream(new BufferedOutputStream(video.getOutputStream()));
-        videoHeader=true;
+        prefixPending=mode.prefix();keyFramePending=true;
     }
     private synchronized void checkVideo()throws IOException{
         if(closed)throw new IOException("closed");
@@ -809,7 +801,7 @@ final class PxcSession implements Closeable {
     synchronized boolean restartEncoder()throws IOException{
         checkVideo();
         if(encodingEpoch==mediaEpoch)return false;
-        encodingEpoch=mediaEpoch;videoHeader=true;
+        encodingEpoch=mediaEpoch;keyFramePending=true;
         return true;
     }
     int next()throws IOException{
@@ -842,7 +834,7 @@ final class PxcSession implements Closeable {
         }
         synchronized(this){
             checkVideo();
-            if(videoHeader||encodingEpoch!=mediaEpoch)log.mark(Event.REQUESTED,"[video] 收到首帧请求");
+            if(keyFramePending||encodingEpoch!=mediaEpoch)log.mark(Event.REQUESTED,"[video] 收到首帧请求");
             return keys.sample(System.nanoTime()/1000000L);
         }
     }
@@ -856,13 +848,13 @@ final class PxcSession implements Closeable {
                     // Re-encode the outstanding pull instead of delivering an old inter-frame.
                     if(encodingEpoch!=mediaEpoch)return false;
                 }
-                try{video(frames,packet,videoHeader&&mode.prefix());}
+                try{video(frames,packet,prefixPending);}
                 catch(IOException failure){checkVideo();throw failure;}
                 synchronized(this){
                     checkVideo();
-                    if(videoHeader)log.mark(Event.SENT,negotiated()?
+                    if(keyFramePending)log.mark(Event.SENT,negotiated()?
                         "[frame] 首帧已发送 · SPS/PPS/IDR 已核对":"[frame] 已发送首帧，请以车机实际画面为准");
-                    first=false;videoHeader=false;
+                    first=false;prefixPending=false;keyFramePending=false;
                 }
                 return true;
             }

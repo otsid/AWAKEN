@@ -63,7 +63,7 @@ static uint8_t s_message_next_seq;
 static uint8_t s_password[4];
 static bool s_password_set;
 
-static bool s_authenticated;
+static bool s_authenticated, s_handshake_sent;
 static bool s_handshake_failed;
 static uint8_t s_scheme = YANXIN_SCHEME_FULL;
 static uint16_t s_customer_id;
@@ -252,17 +252,18 @@ static void parse_realtime(const uint8_t *payload, size_t len)
     refresh_derived();
 }
 
-/* 返回 true 表示该逻辑包被识别（帧本身有效且属于已知 function）。 */
+/* 只有本次握手成功后的实时页可以刷新读数。 */
 static bool parse_message(const uint8_t *payload, size_t len)
 {
     if (!payload || len < 2U || payload[0] != 0x01U) {
         return false;
     }
-    if (payload[1] == YANXIN_FUNC_REALTIME && len >= YANXIN_REALTIME_MIN_LEN) {
+    if (!s_handshake_sent || s_handshake_failed) return false;
+    if (s_authenticated && payload[1] == YANXIN_FUNC_REALTIME && len >= YANXIN_REALTIME_MIN_LEN) {
         parse_realtime(payload, len);
         return true;
     }
-    if (payload[1] == YANXIN_FUNC_NAMED_READ && len >= 6U) {
+    if (s_authenticated && payload[1] == YANXIN_FUNC_NAMED_READ && len >= 6U) {
         parse_speed_context(payload, len);
         return false;
     }
@@ -273,13 +274,13 @@ static bool parse_message(const uint8_t *payload, size_t len)
         s_device_error = payload[3];
         s_authenticated = false;
         s_handshake_failed = true;
-        return true;
+        return false;
     }
     if (!s_handshake_failed && len == 8U && payload[1] == s_scheme) {
         s_authenticated = true;
         s_handshake_failed = false;
         s_device_error = 0U;
-        return true;
+        return false; // Only a realtime page refreshes the Android sample.
     }
     return false;
 }
@@ -416,6 +417,7 @@ void esp_bms_ctrl_yanxin_reset(void)
 {
     s_stream_len = 0U;
     reset_message();
+    s_handshake_sent = false;
     s_authenticated = false;
     s_handshake_failed = false;
     s_scheme = YANXIN_SCHEME_FULL;
@@ -467,7 +469,7 @@ bool esp_bms_ctrl_yanxin_build_start(uint8_t attempt, uint8_t *out, size_t *out_
     *out_len = 0U;
 
     uint8_t payload[8] = { 0 };
-    if (attempt || !s_password_set || s_handshake_failed) return false;
+    if (attempt || s_handshake_sent || !s_password_set || s_handshake_failed) return false;
     const uint8_t scheme = YANXIN_SCHEME_FULL;
     const uint16_t customer_id = 0;
     payload[0] = YANXIN_FUNC_HANDSHAKE;
@@ -478,6 +480,7 @@ bool esp_bms_ctrl_yanxin_build_start(uint8_t attempt, uint8_t *out, size_t *out_
     payload[6] = (uint8_t)((customer_id >> 8U) & 0xFFU);
     payload[7] = (uint8_t)(customer_id & 0xFFU);
 
+    s_handshake_sent = true;
     s_scheme = scheme;
     s_customer_id = customer_id;
     *out_len = wrap_frame(payload, sizeof(payload), out);

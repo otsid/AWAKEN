@@ -109,9 +109,8 @@ final class VehicleCenter {
     private TextView detailButton,secondButton;
     private int detailMode;
     private RideEnergy energy=new RideEnergy();
-    private int speedMode,circumference;
-    private float reduction;
-    private static final String[] SOURCES={"GPS","控制器优先","自动 · GPS 优先"};
+    final WheelMeter wheel;
+    void refreshWheel(){if(foreground&&wheel!=null)a.hub.refreshSpeed();}
     void resetEnergy(){energy=new RideEnergy();}
     void energySample(AntStatus s){
         boolean moving=a.hub.riding()&&a.freshFix()!=null;
@@ -121,51 +120,7 @@ final class VehicleCenter {
     void energyGap(){
         energy.gap();imports.journal.energy(null,"",false);
     }
-    void clearWheel(){
-        speedMode=circumference=0;reduction=0;
-        a.prefs.edit().remove("wheel.mode").remove("wheel.mm").remove("wheel.ratio").apply();
-    }
-    int displayWheel(int gps){
-        if(!foreground||!controller.bound()||!controller.capture.dashboard()||
-            speedMode==0||speedMode==2&&gps>=0)return -1;
-        AptCapture.Sample sample=controller.capture.sample(SystemClock.elapsedRealtime());
-        return sample==null?-1:sample.wheelSpeed(circumference,reduction);
-    }
-    private void speedSettings(){
-        new DriveDialog.Builder(a).setTitle("仪表车速来源 · "+SOURCES[speedMode])
-            .setItems(SOURCES,(d,i)->{
-                if(i==0){
-                    speedMode=0;a.prefs.edit().putInt("wheel.mode",0).apply();update();return;
-                }
-                if(!controller.bound()){a.tell("请先绑定本车 APT 控制器");return;}
-                wheelSettings(i);
-            }).setNegativeButton("取消",null).show();
-    }
-    private void wheelSettings(int mode){
-        String address=controller.address();
-        LinearLayout form=a.box(false,0,0);
-        EditText mm=new EditText(a),ratio=new EditText(a);
-        mm.setHint("实测轮周长（毫米）");ratio.setHint("电机转数 ÷ 车轮转数");
-        mm.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        ratio.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        ratio.setTextColor(ui.ink);ratio.setHintTextColor(ui.muted);
-        if(circumference>0)mm.setText(String.valueOf(circumference));
-        if(reduction>0)ratio.setText(String.valueOf(reduction));
-        for(EditText field:new EditText[]{mm,ratio})form.addView(field,slot(-1,a.dp(54),0,2));
-        new DriveDialog.Builder(a).setTitle(SOURCES[mode]+" · 估算车速")
-            .setMessage("停车后填写轮周长 500–3000 mm 和减速比 1–30（直驱为 1）。需开启控制器自动读取，首选数据失效时使用另一来源。仅供参考，里程和导航仍用 GPS。")
-            .setView(form).setNegativeButton("取消",null).setPositiveButton("保存",(d,i)->{
-                if(!controller.bound()||!address.equals(controller.address())){a.tell("设备已变更");return;}
-                try{
-                    int size=Integer.parseInt(mm.getText().toString());
-                    float factor=Float.parseFloat(ratio.getText().toString());
-                    if(size<500||size>3000||!Float.isFinite(factor)||factor<1||factor>30)throw new NumberFormatException();
-                    speedMode=mode;circumference=size;reduction=factor;
-                    a.prefs.edit().putInt("wheel.mode",mode).putInt("wheel.mm",size).putFloat("wheel.ratio",factor).apply();
-                    update();a.tell(SOURCES[mode]+" · "+size+" mm / "+factor);
-                }catch(NumberFormatException invalid){a.tell("周长或减速比不在范围内，未保存");}
-            }).show();
-    }
+    void clearWheel(){wheel.forgetApt();}
     int castPage(){return page;}
     private final TextView[] meterLabels=new TextView[6];
     void castPage(CastPage p){
@@ -197,7 +152,7 @@ final class VehicleCenter {
         else if(detailMode==TelemetryPanel.ENERGY)details.energy(energy.report(),live,false);
         else{
             AptCapture.Sample s=controller.capture.sample(SystemClock.elapsedRealtime());
-            details.controller(s,s==null?-1:s.wheelSpeed(circumference,reduction),SOURCES[speedMode]);
+            details.controller(s,wheel.estimate(s),wheel.mode());
         }
     }
     private void showDetails(int mode){
@@ -273,8 +228,9 @@ final class VehicleCenter {
                 EspModel next=i==0?EspModel.HOTSPOT:models[i-1];
                 String note=next.note;
                 if(next.id!=0)note+="\n实验性只读接入，尚未实车验证。";
-                if(next.id>0)note+="仅本次连接，进入后台会断开。";
-                if(next.id>0&&next.notify==null&&next.id!=109)note+="需唯一蓝牙串口通道。";
+                if(next.id>0)note+=which==1?"仅本次连接。启用轮速后，桌面投屏期间继续读取。":"仅本次连接，进入后台会断开。";
+                if(next.id==8)note+="优先匹配 F400 的收发通道。";
+                else if(next.id>0&&next.notify==null&&next.id!=109)note+="需唯一蓝牙串口通道。";
                 if(next.id==0&&link(which).bound())note+="将恢复原绑定的连接偏好。";
                 new DriveDialog.Builder(a).setTitle(next.name).setMessage(note)
                     .setNegativeButton("取消",null).setPositiveButton("选择",(dlg,n)->{
@@ -398,6 +354,7 @@ final class VehicleCenter {
         String caption=wifi?hub.gps():page==0?ext.model.id==109?"仅广播电量":"电流方向以设备定义为准":
             "速度参考 "+data.text(EspData.SPEED,now)+"   ·   功率 "+data.text(EspData.POWER,now);
         PressFeedback.text(sub,caption.isEmpty()?ext.model.name:caption);
+        if(page==1)PressFeedback.text(secondButton,"车速来源 · "+wheel.mode());
         if(!wifi&&page==1)PressFeedback.text(extra,"只读参考   ·   转把 "+data.text(EspData.THROTTLE,now)+
             "   ·   故障码 "+data.text(EspData.FAULT,now));
     }
@@ -458,12 +415,9 @@ final class VehicleCenter {
     VehicleCenter(Main main){
         a=main;secrets=new SecretStore(a);tires=new TirePage(this);imports=new VehicleCloudPage(this,secrets);enabled=a.prefs.getBoolean("vehicle.readout",true);
         battery=new VehicleLink(this,true);controller=new VehicleLink(this,false);
-        if(controller.bound()){
-            speedMode=a.prefs.getInt("wheel.mode",0);
-            circumference=a.prefs.getInt("wheel.mm",0);reduction=a.prefs.getFloat("wheel.ratio",0);
-        }
         hub=new EspHub(this);
         extensions=new EspLink[]{new EspLink(this,0),new EspLink(this,1)};
+        wheel=new WheelMeter(this,extensions[1],hub);
         assistant=new RideAssistant(this,secrets);
     }
     private VehicleStrip rail;
@@ -672,13 +626,16 @@ final class VehicleCenter {
         if(hub.active())hub.stop("后台已停止");
     }
     void backgroundCast(){
-        pauseExtended();
+        if(wheel.retainForCast()){
+            if(extensions[0].active())extensions[0].stop("后台已断开");
+            if(extensions[1].model!=EspModel.HOTSPOT&&hub.active())hub.stop("后台已停止");
+        }else pauseExtended();
         stopScan(true);
         imports.mapForeground(a.casting());
     }
     void suspend(){
         pauseExtended();
-        foreground=false;assistant.suspend();imports.mapForeground(false);imports.journal.finish();stopScan(true);battery.suspend();controller.suspend();
+        foreground=false;wheel.pause();assistant.suspend();imports.mapForeground(false);imports.journal.finish();stopScan(true);battery.suspend();controller.suspend();
     }
     private void leaveController(){
         if(!controller.bound()&&controller.active())controller.stop();
@@ -690,7 +647,7 @@ final class VehicleCenter {
         imports.closeAccount();tires.clearView();stopScan(true);pending=-1;scanHint=null;
         if(drawnPage>=VEHICLES){imports.detach();body.removeAllViews();drawnPage=-1;}
     }
-    void destroy(){pauseExtended();hub.destroy();leave();foreground=false;assistant.suspend();battery.close();controller.close();tires.destroy();cloudGen++;cloudIo.shutdownNow();imports.destroy();}
+    void destroy(){pauseExtended();hub.destroy();leave();foreground=false;wheel.pause();assistant.suspend();battery.close();controller.close();tires.destroy();cloudGen++;cloudIo.shutdownNow();imports.destroy();}
     View view(){
         if(body==null)body=a.box(false,0,1);
         if(drawnPage!=page||ui==null||ui.p!=a.skins.colors)draw();else update();
@@ -750,7 +707,10 @@ final class VehicleCenter {
         scroll.addView(stack,new ScrollView.LayoutParams(-1,-2));
         EspModel model=extensions[page].model;
         if(model.id!=0){
-            stack.addView(button("来源  ·  "+model.name+"    ›",false,this::sourcePicker),slot(-1,a.dp(42),0,2));
+            LinearLayout sources=a.box(true,0,0);
+            stack.addView(sources,slot(-1,a.dp(46),0,1));
+            fill(sources,button("来源  ·  "+model.name+"    ›",false,this::sourcePicker),2,2);
+            if(page==1)fill(sources,secondButton=button("车速来源",false,wheel::settings),1,2);
             extendedPanel(stack,narrow);return;
         }
         LinearLayout switches=a.box(true,0,0);
@@ -759,7 +719,7 @@ final class VehicleCenter {
             if(castDetail())castDetail(false);else diagnostics(false);
         });
         secondButton=button("",false,()->{
-            if(page==1)speedSettings();
+            if(page==1)wheel.settings();
             else showDetails(detailMode==TelemetryPanel.ENERGY?TelemetryPanel.CELLS:TelemetryPanel.ENERGY);
         });
         fill(switches,button("来源 · "+model.name+"  ›",false,this::sourcePicker),1.2f,2);

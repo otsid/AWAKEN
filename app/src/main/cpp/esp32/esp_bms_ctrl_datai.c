@@ -65,6 +65,8 @@ typedef struct {
 } datai_state_t;
 
 static datai_state_t s_state;
+
+void awaken_datai_begin_notification(void) { memset(&s_state, 0, sizeof(s_state)); }
 static uint8_t s_stream[DATAI_STREAM_CAPACITY];
 static size_t s_stream_len;
 

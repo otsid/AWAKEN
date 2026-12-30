@@ -27,7 +27,7 @@ final class CarLinkMenu extends LinearLayout {
     private CarPairing.Stage stage;
     private boolean wifi,remembered;
 
-    CarLinkMenu(Main host,Runnable scan,Runnable hotspot,Runnable cast,Runnable other){
+    CarLinkMenu(Main host,Runnable direct,Runnable hotspot,Runnable cast,Runnable other){
         super(host);a=host;ui=new SettingsStyle(a);
         boolean stacked=getResources().getConfiguration().screenWidthDp<500;
         boolean compact=!stacked&&getResources().getConfiguration().screenHeightDp<404;
@@ -56,9 +56,9 @@ final class CarLinkMenu extends LinearLayout {
         connection=label("",15);left.addView(connection,slot(44,10));
         connect=button("",hotspot);left.addView(connect,slot(48,12));
         manualActions=new LinearLayout(a);
-        TextView camera=button("扫码连接",scan),options=button("其他方式",other);
-        paint(camera,true);paint(options,false);
-        manualActions.addView(camera,new LayoutParams(0,-1,1));
+        TextView p2p=button("Wi-Fi 直连",direct),options=button("其他方式",other);
+        paint(p2p,true);paint(options,false);
+        manualActions.addView(p2p,new LayoutParams(0,-1,1));
         LayoutParams rest=new LayoutParams(0,-1,1);rest.leftMargin=a.dp(8);
         manualActions.addView(options,rest);left.addView(manualActions,slot(48,12));
         mode=a.prefs.getBoolean(NATIVE,false)?PxcWire.Mode.ZEEHO:PxcWire.Mode.ANDROID;
@@ -111,7 +111,7 @@ final class CarLinkMenu extends LinearLayout {
     }
     private void chooseProtocol(){
         new DriveDialog.Builder(a).setTitle("选择互联协议")
-            .setItems(new String[]{"Android 互联\n原有模式 · 9 字节应答","极核原生互联\nAE5 / AE5i Pro · 无需扫码，自动协商"},(d,i)->{
+            .setItems(new String[]{"Android 互联\n原有模式 · 9 字节应答","极核原生互联\nAE5 / AE5i Pro · 自动协商"},(d,i)->{
                 mode=i==0?PxcWire.Mode.ANDROID:PxcWire.Mode.ZEEHO;
                 a.prefs.edit().putBoolean(NATIVE,i==1).apply();
                 refreshChoices();

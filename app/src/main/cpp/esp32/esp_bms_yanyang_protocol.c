@@ -137,7 +137,7 @@ bool esp_bms_yanyang_feed(uint8_t *stream,
                           size_t chunk_len,
                           esp_bms_bms_telemetry_t *telemetry)
 {
-    if (!stream || !stream_len || !chunk || !telemetry || chunk_len == 0U || chunk_len > stream_capacity) {
+    if (!stream || !stream_len || !chunk || !telemetry || chunk_len > stream_capacity) {
         return false;
     }
     if (*stream_len + chunk_len > stream_capacity) {

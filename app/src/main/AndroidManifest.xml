@@ -19,16 +19,13 @@
  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
  <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
  <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation"/>
- <uses-permission android:name="android.permission.CAMERA"/>
- <uses-feature android:name="android.hardware.camera" android:required="false"/>
- <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
  <uses-feature android:name="android.hardware.wifi.direct" android:required="false"/>
  <queries><package android:name="io.github.lswlc33.zeehocoui.test"/><package android:name="io.github.lswlc33.zeehocoui.awaken"/><package android:name="com.oplus.ocar"/>
   <package android:name="com.miui.carlink"/>
   <package android:name="com.vivo.carlauncher"/>
   <package android:name="com.baidu.carlife.vivo"/>
   <package android:name="com.baidu.carlife"/>
-  <package android:name="com.cfmoto"/><package android:name="com.zeewho.labs.app"/><intent><action android:name="android.media.browse.MediaBrowserService"/></intent><package android:name="com.tencent.qqmusiccar"/><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.APP_MUSIC"/></intent><package android:name="cn.kuwo.player"/><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent><package android:name="com.autonavi.minimap"/><package android:name="com.baidu.BaiduMap"/><package android:name="com.google.android.apps.maps"/><package android:name="com.netease.cloudmusic"/><package android:name="com.tencent.qqmusic"/><package android:name="com.spotify.music"/></queries>
+  <package android:name="com.cfmoto"/><intent><action android:name="android.media.browse.MediaBrowserService"/></intent><package android:name="com.tencent.qqmusiccar"/><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.APP_MUSIC"/></intent><package android:name="cn.kuwo.player"/><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent><package android:name="com.autonavi.minimap"/><package android:name="com.baidu.BaiduMap"/><package android:name="com.google.android.apps.maps"/><package android:name="com.netease.cloudmusic"/><package android:name="com.tencent.qqmusic"/><package android:name="com.spotify.music"/></queries>
  <application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="AWAKEN Dev" android:allowBackup="false" android:usesCleartextTraffic="false" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.NoActionBar">
 
  <provider android:name="local.roaddeck.PanelKeysProvider" android:authorities="io.github.otsid.awaken.source.panelkeys" android:exported="true" android:grantUriPermissions="false"/>

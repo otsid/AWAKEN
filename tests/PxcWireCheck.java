@@ -43,23 +43,23 @@ public final class PxcWireCheck {
         assert !new SerialCheck(Mode.ANDROID,"","",true,"vehicle_cast").passed();
         assert !new SerialCheck(Mode.ANDROID,"12",12,true,"vehicle_cast").passed();
         SerialCheck missing=new SerialCheck(Mode.ANDROID,"demo",null,true,"vehicle_cast");
-        assert !missing.passed()&&!missing.rescan&&missing.failure().contains("车机未提供");
+        assert !missing.passed()&&!missing.checkBinding&&missing.failure().contains("车机未提供");
         for(Object invalid:new Object[]{null,12,"","other","EASY_CONN","easy_conn "," easy_conn","easy_conn\u0000","VEHICLE_CAST","vehicle_cast "}){
             SerialCheck type=new SerialCheck(Mode.ANDROID,"demo","demo",true,invalid);
-            assert type.serialOk&&!type.clientOk&&!type.passed()&&!type.rescan;
+            assert type.serialOk&&!type.clientOk&&!type.passed()&&!type.checkBinding;
             assert type.failure().contains("序列号一致")&&!type.failure().contains("demo");
         }
         for(String different:new String[]{"other","DEMO","demo "}){
             SerialCheck mismatch=new SerialCheck(Mode.ANDROID,"demo",different,true,"vehicle_cast");
-            assert !mismatch.passed()&&mismatch.rescan&&mismatch.clientOk;
+            assert !mismatch.passed()&&mismatch.checkBinding&&mismatch.clientOk;
             assert mismatch.failure().contains("序列号不一致")&&!mismatch.failure().contains(different);
         }
         assert new SerialCheck(Mode.ANDROID,"abcd","efgh",true,"easy_conn").detail.contains("长度相同");
         assert new SerialCheck(Mode.ANDROID,"abcd","abc",true,"easy_conn").detail.contains("长度不同");
         SerialCheck both=new SerialCheck(Mode.ANDROID,"demo","other",true,"private-type");
-        assert !both.passed()&&!both.rescan&&!both.serialOk&&!both.clientOk;
+        assert !both.passed()&&!both.checkBinding&&!both.serialOk&&!both.clientOk;
         assert !both.failure().contains("private-type")&&!both.failure().contains("other");
-        assert !new SerialCheck(Mode.ANDROID,"demo","",false,null).rescan;
+        assert !new SerialCheck(Mode.ANDROID,"demo","",false,null).checkBinding;
         for(Mode mode:Mode.values()){
             SerialCheck awaken=new SerialCheck(mode,"demo","demo",true,"AWAKEN");
             assert awaken.passed()==(mode==Mode.AE5);
@@ -69,7 +69,7 @@ public final class PxcWireCheck {
             assert new SerialCheck(mode,"demo","demo",false,null).passed();
         }
         SerialCheck wrongCar=new SerialCheck(Mode.AE5,"demo","other",true,"AWAKEN");
-        assert !wrongCar.passed()&&wrongCar.rescan&&wrongCar.clientOk&&!wrongCar.failure().contains("other");
+        assert !wrongCar.passed()&&wrongCar.checkBinding&&wrongCar.clientOk&&!wrongCar.failure().contains("other");
         assert !new SerialCheck(Mode.AE5,null,"demo",true,"AWAKEN").passed();
         assert !new SerialCheck(Mode.AE5,"demo",null,true,"AWAKEN").passed();
         for(Object invalid:new Object[]{null,12,"","awaken","AWAKEN "," AWAKEN","easy_conn","other"})
@@ -82,16 +82,18 @@ public final class PxcWireCheck {
                         SerialResult expected=qr==null?SerialResult.MISSING_QR_SN:
                             qr.equals(sn)?SerialResult.MATCH:SerialResult.WRONG_SN;
                         assert easy.clientOk&&easy.result==expected&&easy.passed()==(expected==SerialResult.MATCH);
-                        assert easy.rescan==(qr==null||"unrelated".equals(sn));
+                        assert easy.checkBinding==(qr==null||"unrelated".equals(sn));
                         assert easy.diagnostic().equals("[serial] "+expected.name());
                     }else{
-                        assert !easy.passed()&&!easy.rescan&&easy.result==SerialResult.CLIENT_EASYCONN;
+                        assert !easy.passed()&&!easy.checkBinding&&easy.result==SerialResult.CLIENT_EASYCONN;
                         assert easy.diagnostic().equals("[serial] CLIENT_EASYCONN");
                     }
                 }
             }
         }
-        assert new SerialCheck(Mode.ANDROID,null,"a",false,null).result==SerialResult.MISSING_QR_SN;
+        SerialCheck unbound=new SerialCheck(Mode.ANDROID,null,"a",false,null);
+        assert unbound.result==SerialResult.MISSING_QR_SN&&!unbound.passed();
+        assert unbound.failure().contains("序列号未绑定")&&unbound.failure().contains("投屏已停止");
         assert new SerialCheck(Mode.ANDROID,"a","b",false,null).result==SerialResult.WRONG_SN;
         assert new SerialCheck(Mode.AE5,"a","a",true,"AWAKEN").result==SerialResult.MATCH;
         assert wrongCar.result==SerialResult.WRONG_SN;
@@ -203,6 +205,13 @@ public final class PxcWireCheck {
         raw.reset();write(raw,false,112,7,EMPTY);write(raw,false,114,11,EMPTY);
         DataInputStream pulls=input(raw.toByteArray());
         assert !pull(pulls,Mode.ANDROID)&&pull(pulls,Mode.ANDROID);
+        reject(()->pull(input(raw.toByteArray()),Mode.ZEEHO)); // non-zero reset ID
+        raw.reset();write(raw,false,112,0,new byte[]{1});
+        reject(()->pull(input(raw.toByteArray()),Mode.ZEEHO));
+        raw.reset();write(raw,false,112,0,EMPTY);write(raw,false,114,0,EMPTY);
+        DataInputStream nativePulls=input(raw.toByteArray());
+        assert !pull(nativePulls,Mode.ZEEHO)&&pull(nativePulls,Mode.ZEEHO)&&nativePulls.available()==0;
+        reject(()->pull(input(raw.toByteArray()),Mode.AE5));
         raw.reset();write(raw,false,0x72,1,EMPTY);
         byte[] headers={0,0,0,1,103,22,0,0,1,104,34};
         byte[] idr={0,0,1,101,9};

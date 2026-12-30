@@ -18,12 +18,6 @@ final class PxcPanel {
     private final Feed feed;
     private final CarHost host;
     private final PxcWire.Output output;
-    enum CodeSource {
-        CAMERA("相机扫码"), IMAGE("图片识别"), SAVED("已记住本车");
-        final String label;
-        CodeSource(String label){this.label=label;}
-    }
-    private boolean remembered;
     PxcPanel(Main a,DriveDialog menu){
         this.a=a;this.menu=menu;mode=a.settings.car.mode();feed=a.settings.car.feed();output=a.settings.car.output();
         host=a.settings.car.host();
@@ -66,11 +60,10 @@ final class PxcPanel {
         }catch(RuntimeException ignored){}
         return null;
     }
-    void wifi(Network requested){wifi(requested,null,null);}
-    void wifi(Network requested,String scannedSerial,CodeSource codeSource){
+    void wifi(Network requested){wifi(requested,null);}
+    void wifi(Network requested,String savedSerial){
         if(!valid())return;
-        if(mode==PxcWire.Mode.ZEEHO)scannedSerial=null;
-        remembered=codeSource==CodeSource.SAVED;
+        if(mode==PxcWire.Mode.ZEEHO)savedSerial=null;
         ArrayList<Link> links=new ArrayList<>();
         try{
             ConnectivityManager cm=a.getSystemService(ConnectivityManager.class);
@@ -88,27 +81,27 @@ final class PxcPanel {
                     if(!(ip.getAddress() instanceof Inet4Address)||!ip.getAddress().isSiteLocalAddress())continue;
                     Set<InetAddress> candidates=PxcWire.gateways(ip.getAddress(),ip.getPrefixLength(),routes);
                     String route=PxcWire.wlanLabel(requested!=null,networkName(caps));
-                    if(scannedSerial!=null)route+=" · "+codeSource.label+"，待核对";
+                    if(savedSerial!=null)route+=" · 已记住本车，待核对";
                     if(candidates.isEmpty()&&android.os.Build.VERSION.SDK_INT>=30){
                         InetAddress server=PxcWire.dhcpFallback(ip.getAddress(),ip.getPrefixLength(),routes,link.getDhcpServerAddress());
                         if(server!=null){
-                            links.add(new Link(ip.getAddress(),ip.getPrefixLength(),server,n,route,false,scannedSerial,PxcWire.Source.DHCP));
+                            links.add(new Link(ip.getAddress(),ip.getPrefixLength(),server,n,route,false,savedSerial,PxcWire.Source.DHCP));
                             continue;
                         }
                     }
                     // A connected network with no default route can still use a manual address.
                     if(candidates.isEmpty())candidates.add(null);
                     for(InetAddress gateway:candidates)
-                        links.add(new Link(ip.getAddress(),ip.getPrefixLength(),gateway,n,route,false,scannedSerial));
+                        links.add(new Link(ip.getAddress(),ip.getPrefixLength(),gateway,n,route,false,savedSerial));
                 }
             }
         }catch(RuntimeException unavailable){
             PxcLog.setup(a,"无法读取 Wi-Fi 网络");
             a.tell("无法读取 Wi-Fi 网络，请检查连接后重试");return;
         }
-        if(links.isEmpty()&&scannedSerial!=null){
-            PxcLog.setup(a,"扫码核对未开始 · 未取得热点地址");
-            a.tell("请先连上本车热点，再扫投屏码");return;
+        if(links.isEmpty()&&savedSerial!=null){
+            PxcLog.setup(a,"本车核对未开始 · 未取得热点地址");
+            a.tell("请重新连接已存的本车热点");return;
         }
         if(links.isEmpty()){edit(null);return;}
         select(links);
@@ -135,13 +128,12 @@ final class PxcPanel {
         }
         return false;
     }
-    void direct(String iface,InetAddress peer,boolean phoneOwns,String serial,String mac,String name){
+    void direct(String iface,InetAddress peer,boolean phoneOwns,String mac,String name){
         if(!valid())return;
         ArrayList<Link> links=new ArrayList<>();
         boolean found=false;
         try{
             directInterface=iface;directPeer=mac;
-            if(mode==PxcWire.Mode.ZEEHO)serial=null;
             if(PxcWire.zeehoName(name))selectedName=name;
             ConnectivityManager cm=a.getSystemService(ConnectivityManager.class);
             for(Network n:cm.getAllNetworks()){
@@ -167,8 +159,8 @@ final class PxcPanel {
                         if(!phoneOwns&&!gateways.isEmpty()&&!gateways.contains(matched))continue;
                         PxcWire.Source source=!phoneOwns&&gateways.contains(matched)?
                             PxcWire.Source.GATEWAY:PxcWire.Source.MANUAL;
-                        links.add(new Link(ip,prefix,matched,n,route,true,serial,source));
-                    }else if(serial==null&&peer==null){
+                        links.add(new Link(ip,prefix,matched,n,route,true,null,source));
+                    }else if(peer==null){
                         if(phoneOwns||gateways.isEmpty())links.add(new Link(ip,prefix,null,n,route,true,null));
                         else for(InetAddress gateway:gateways)if(onLink(props,gateway))
                             links.add(new Link(ip,prefix,gateway,n,route+" · 待确认网关",true,null,PxcWire.Source.GATEWAY));
@@ -189,8 +181,8 @@ final class PxcPanel {
         if(!valid())return;
         if(link.suggested==null){
             if(link.serial!=null){
-                PxcLog.setup(a,"扫码设备地址未就绪，未启动投屏");
-                a.tell("未取得本车地址，请等待组网完成后重新扫码");return;
+                PxcLog.setup(a,"已存热点的车机地址未就绪，未启动投屏");
+                a.tell("未取得本车地址，请等待组网完成后重试");return;
             }
             edit(link);return;
         }
@@ -213,7 +205,6 @@ final class PxcPanel {
         if(link.suggested!=null)field.setText(link.suggested.getHostAddress());
         String hint=link.suggested==null?"未获取车机地址，请按仪表显示填写，或改用其他组网方式。":
             "仅在仪表显示其他地址时修改。";
-        if(mode!=PxcWire.Mode.ZEEHO&&!link.direct&&!link.verifyHotspot())hint+="\n若车机要求序列号，请取消并扫本车投屏码，选「用当前热点」。";
         DriveDialog dialog=b.setMessage(link.route+" · 手机 "+link.local.getHostAddress()+"\n"+hint)
             .setView(field).setPositiveButton("下一步",null).show();
         dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -231,8 +222,8 @@ final class PxcPanel {
     private void confirm(Link link,InetAddress target){
         if(!valid())return;
         if(!PxcWire.pairingTarget(link.serial,link.suggested,target)){
-            PxcLog.setup(a,"[serial] 扫码目标已改变，未启动投屏");
-            a.tell("地址已更改，请重新扫码。请重新选择车机网络");return;
+            PxcLog.setup(a,"[serial] 已绑定的目标地址已改变，未启动投屏");
+            a.tell("地址已更改，请重新选择本车网络");return;
         }
         if(mode==PxcWire.Mode.ZEEHO&&!link.direct){
             // A system-selected Wi-Fi can have a redacted SSID. Never substitute
@@ -244,28 +235,24 @@ final class PxcPanel {
             selectedName=PxcWire.zeehoName(name)?name:null;
         }
         String destination=target.getHostAddress();
-        boolean scanFirst=mode!=PxcWire.Mode.ZEEHO&&!link.verifyHotspot()&&!link.direct;
         String source=link.route+" · "+(target.equals(link.suggested)?link.hint():"手动地址")
             +" · 手机 "+link.local.getHostAddress()+"/"+link.prefix;
         if(link.source==PxcWire.Source.DHCP&&target.equals(link.suggested))
             source+="。地址来自 DHCP，请核对是否为本车仪表";
         if(mode==PxcWire.Mode.ZEEHO){
-            source+="。无需扫码，自动核对仪表能力和会话回显";
+            source+="。自动核对仪表能力和会话回显";
             if(link.direct)source+="，协商通过后加密记住直连地址";
         }
         if(link.verifyHotspot())source+="。仪表序列号匹配后才发送画面";
-        else if(scanFirst)source+="。请先扫本车仪表码，无需扫码的仪表可在「更多」中手动投屏";
+        else if(mode!=PxcWire.Mode.ZEEHO)source+="。请确认目标是本车仪表。若仪表要求核对序列号，本次连接将停止";
         String note=feedNote();
         if(link.network!=null&&feed!=Feed.MIRROR)note+="中断后仅在原网络向同一地址重试，最多两次。";
         DriveDialog.Builder dialog=new DriveDialog.Builder(a).setTitle("投屏到 "+destination+"？")
             .setMessage(feed.label+" · "+mode.label+" · "+source+"。\n"+note)
-            .setPositiveButton(scanFirst?"扫仪表码":"确认投屏",(d,i)->{
-                if(scanFirst)a.settings.car.scanForHotspot();
-                else start(link,target);
-            }).setNegativeButton("取消",null);
-        if(scanFirst)dialog.setNeutralButton("更多",(d,i)->options(link,target));
-        else if(link.verifyHotspot())dialog.setNeutralButton("重新扫码",(d,i)->a.settings.car.scanForHotspot());
-        else if(link.serial==null&&link.suggested==null)dialog.setNeutralButton("修改地址",(d,i)->edit(link));
+            .setPositiveButton("确认投屏",(d,i)->start(link,target))
+            .setNegativeButton("取消",null);
+        if(!link.verifyHotspot()&&(link.suggested==null||!link.direct&&mode==PxcWire.Mode.ANDROID))
+            dialog.setNeutralButton("修改地址",(d,i)->edit(link));
         dialog.show();
     }
     private String feedNote(){
@@ -276,18 +263,6 @@ final class PxcPanel {
         if(feed==Feed.MIRROR)return "请停车操作。授权后将共享所选应用或整个屏幕，可能包含通知、位置和个人信息。传输未加密，仅在可信网络使用。不传声音，不响应仪表按键。通过系统或通知停止。";
         if(feed==Feed.DECK)return "请停车核对目标。传输未加密，无法验证对端身份。五键可切换 AWAKEN 页面，包括应用列表、设置、车辆位置和行程统计。后台和息屏时继续。在仪表页按手机返回键停止。";
         return "停车确认后打开"+host.title+"，"+host.guide+"。画面可能包含位置、联系人和通知。仪表链路未加密，无法验证对端身份。\n声音跟随手机输出，使用该车联的独立五键设置。可从通知停止投屏。";
-    }
-    private void options(Link link,InetAddress target){
-        if(!valid())return;
-        new DriveDialog.Builder(a).setTitle("投屏选项")
-            .setItems(new String[]{"修改地址","手动投屏\n不使用投屏码"},(d,i)->{
-                if(i==0){edit(link);return;}
-                new DriveDialog.Builder(a).setTitle("确认手动投屏？")
-                    .setMessage("请确认已连本车热点，仪表地址为 "+target.getHostAddress()+"。将使用"+mode.label+" · "+feed.label+"，不核对投屏码。"+
-                        "\n"+feedNote())
-                    .setNegativeButton("取消",null)
-                    .setPositiveButton("确认投屏",(x,j)->start(link,target)).show();
-            }).setNegativeButton("返回",(d,i)->confirm(link,target)).show();
     }
     private void start(Link link,InetAddress target){
         if(!valid())return;
@@ -310,17 +285,14 @@ final class PxcPanel {
         log.request(host==null?feed.label:host.title,output);
         log.step("[input] "+feed.label+(host==null?"":" · "+host.title+" · CarLife 4."+host.minor));
         if(output.fps!=0)log.step("[output] 请求 "+output.label());
-        String serial=link.direct&&!target.equals(link.suggested)?null:link.serial;
         int version;
         try{version=a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionCode;}
         catch(android.content.pm.PackageManager.NameNotFoundException missing){log.end("读取版本失败");return;}
         PxcSession session=new PxcSession(link.local,target,link.network,log,a.getPackageName(),
             link.prefix,target.equals(link.suggested)?link.source:PxcWire.Source.MANUAL,link.direct?directInterface:null,
-            mode,true,serial,link.verifyHotspot(),selectedName,
+            mode,true,link.serial,link.verifyHotspot(),selectedName,
             a.getSystemService(android.net.nsd.NsdManager.class),
             a.getSystemService(ConnectivityManager.class),version,output);
-        if(link.verifyHotspot()&&!remembered)
-            session.onSerialVerified(a.settings.car.rememberOnMatch(link.network,serial));
         if(link.direct&&mode==PxcWire.Mode.ZEEHO)
             session.onNativeRouteReady(a.settings.car.rememberDirect(directPeer));
         a.settings.cast.trial(session,feed,host);

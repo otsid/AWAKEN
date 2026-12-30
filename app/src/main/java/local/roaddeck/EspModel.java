@@ -28,7 +28,7 @@ final class EspModel {
         new EspModel(5,"大泰 Datai","只读 RTD 数据块，车速取设备上报。"),
         new EspModel(6,"速牛 Suniu","需支持 F3 实时页，缺少轮胎参数时车速可能为空。"),
         new EspModel(7,"雁鑫 Yanxin VITMC","仅客户号 0、方案 1F，需本人 4 位可见 ASCII 密码。仅尝试一次。"),
-        new EspModel(8,"APT A8","只支持 A8 帧，其他安培控制器可选自动识别。"),
+        new EspModel(8,"APT A8","兼容 F400 的 A8 状态帧。自动重连和日志请选 APT F400。"),
         new EspModel(9,"APT 安培旧版","32 字节帧无校验，挡位和电机温度仅供参考。"),
         new EspModel(10,"顿恩 DN","只读 Modbus，估算车速采用协议默认轮周。"),
         new EspModel(11,"智科 GEKOO","需支持 67 字节通知，转速按协议比例折算。"),
@@ -50,6 +50,33 @@ final class EspModel {
     }
     static UUID uuid(String s){
         return s==null?null:UUID.fromString(s.length()==4?"0000"+s+"-0000-1000-8000-00805f9b34fb":s);
+    }
+    // Call once per eligible RX/TX pair from the same service instance. Never
+    // disambiguate by discovery order or combine characteristics across services.
+    static final class Channels<T> {
+        private static final UUID FFE0=uuid("ffe0"),FFE1=uuid("ffe1"),FFE2=uuid("ffe2");
+        private final boolean a8,zhike;
+        private int candidates,preferred;
+        private int initCount,pollCount;
+        private T initRx,pollRx;
+        T rx,tx,init;
+        Channels(EspModel model){a8=model.id==8||model.id==17;zhike=model.id==11;}
+        void offer(UUID service,T r,UUID notify,boolean notification,T w,UUID write,boolean noResponse){
+            candidates++;
+            if(a8&&FFE0.equals(service)&&FFE1.equals(notify)&&FFE2.equals(write)&&notification&&noResponse){
+                preferred++;
+                rx=r;tx=w;
+            }else if(candidates==1){rx=r;tx=w;}
+            if(zhike&&FFE0.equals(service)&&FFE1.equals(notify)&&notification){
+                if(FFE2.equals(write)){initCount++;initRx=r;init=w;}
+                if(FFE1.equals(write)){pollCount++;pollRx=r;rx=r;tx=w;}
+            }
+        }
+        boolean found(){return candidates>0;}
+        boolean aptPair(){return preferred==1;}
+        // The same RX object is required on both pairs, even for identical service UUIDs.
+        boolean dualWrite(){return initCount==1&&pollCount==1&&initRx==pollRx;}
+        boolean unique(){return candidates==1||aptPair()||dualWrite();}
     }
     int interval(boolean online){
         if(id>=101)return id==110?1000:750;

@@ -24,6 +24,7 @@ final class EspHub {
 
     EspHub(VehicleCenter c){center=c;}
     EspData data(int page){return readings[page];}
+    int session(){return generation;}
     boolean active(){return selected!=null;}
     private boolean fresh(){return status!=null&&SystemClock.elapsedRealtime()-last<4000;}
     String gps(){return fresh()?status.gps:"";}
@@ -64,6 +65,7 @@ final class EspHub {
         for(EspData data:readings)data.clear();
         center.a.timer.removeCallbacks(tick);
         close(socket);
+        center.refreshWheel();
     }
     void destroy(){stop("");worker.shutdownNow();}
     private static void close(Socket s){if(s!=null)try{s.close();}catch(IOException ignored){}}

@@ -121,6 +121,17 @@ final class Directions {
     static String amapFromMap(double lat,double lon,Mode mode){
         return amapRoute(point(lat,lon),true,mode);
     }
+    // AMap Web geocoding already returns GCJ-02. Let the phone map determine the origin.
+    static String amapNavigation(double lat,double lon,Mode mode){
+        String[] point=point(lat,lon).split(",");
+        String target="?sourceApplication=AWAKEN&lat="+point[0]+"&lon="+point[1]+"&dev=0";
+        switch(mode){
+            case EBIKE:return "amapuri://rideNavi"+target+"&rideType=elebike";
+            case BIKE:return "amapuri://rideNavi"+target+"&rideType=bike";
+            case CAR:return "androidamap://navi"+target+"&style=0";
+            default:throw new IllegalArgumentException("Unsupported navigation mode");
+        }
+    }
     private static String amapRoute(String dest,boolean gcj,Mode mode){
         String[] parts=dest.split(",");
         return "amapuri://route/plan/?sourceApplication=RoadDeck&dlat="+parts[0]+"&dlon="+parts[1]

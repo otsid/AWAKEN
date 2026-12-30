@@ -15,9 +15,8 @@ Required Notice: Copyright 2026 wintsa
 | 组件 | 用途 | 许可 |
 | --- | --- | --- |
 | [ninebot-recon](https://github.com/kxn/ninebot-recon) · Copyright (c) 2026 kxn | 九号业务报文的 Java 移植 | [MIT](app/src/main/assets/licenses/LICENSE.kxn) |
-| [ZXing Core 3.5.3](https://github.com/zxing/zxing) · ZXing authors | 二维码识别 | [Apache License 2.0](app/src/main/assets/licenses/ZXing.txt) |
 | [Oxanium](https://github.com/sevmeyer/oxanium) · Copyright 2019 The Oxanium Project Authors | 仪表字体 | [SIL Open Font License 1.1](app/src/main/assets/dials/mist/OFL.txt) |
 
-开发 APK 的 `assets/licenses/` 包含项目、ESP32、九号和 ZXing 的许可文本。字体许可位于 `assets/dials/mist/OFL.txt`。仅用于运行本机测试的 Android JSON 不打包进应用。
+开发 APK 的 `assets/licenses/` 包含项目、ESP32 和九号 的许可文本。字体许可位于 `assets/dials/mist/OFL.txt`。仅用于运行本机测试的 Android JSON 不打包进应用。
 
 更多协议资料来源见 [协议移植与致谢](README.md#协议移植与致谢)。

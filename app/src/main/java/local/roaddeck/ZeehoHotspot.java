@@ -36,10 +36,6 @@ final class ZeehoHotspot {
         boolean matches(ZeehoHotspot ap){
             return ap!=null&&hotspot.ssid.equals(ap.ssid)&&hotspot.bssid.equals(ap.bssid)&&hotspot.sae==ap.sae;
         }
-        String withVerifiedSerial(String verified){
-            if(!validSerial(verified))throw new IllegalArgumentException();
-            return hotspot.record(credentials)+"\nsn:"+verified;
-        }
     }
     private static boolean validSerial(String sn){
         return sn!=null&&!sn.trim().isEmpty()&&sn.length()<=128&&CarCode.safe(sn);
@@ -47,7 +43,7 @@ final class ZeehoHotspot {
     static Saved restore(String record){
         if(record==null)return null;
         String[] fields=record.split("\n",-1);
-        // Old four-field records keep their Wi-Fi settings until the first verified scan.
+        // Read both hotspot-only records and legacy records with a verified serial.
         if((fields.length!=4&&fields.length!=5)||!valid(fields[0],fields[1])||
                 !("SAE".equals(fields[2])||"PSK".equals(fields[2])))return null;
         String serial=null;

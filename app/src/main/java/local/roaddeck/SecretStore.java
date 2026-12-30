@@ -36,6 +36,19 @@ final class SecretStore {
         return value != null && value.startsWith(VERSION);
     }
 
+    private static final String WEB_KEY="map.amap.web.v1";
+    boolean webKeySaved(){return isProtected(prefs.getString(WEB_KEY,null));}
+    private static final String WEB_VERIFIED=WEB_KEY+".verified";
+    boolean webVerified(){return prefs.getBoolean(WEB_VERIFIED,false);}
+    void webVerified(boolean verified){prefs.edit().putBoolean(WEB_VERIFIED,verified).apply();}
+    String webKey(){return get(WEB_KEY);}
+    void saveWebKey(String value) throws Exception {
+        SharedPreferences.Editor edit=prefs.edit().remove(WEB_VERIFIED);
+        if(value==null)edit.remove(WEB_KEY);
+        else edit.putString(WEB_KEY,seal(WEB_KEY,value));
+        if(!edit.commit())throw new java.io.IOException();
+    }
+
     boolean has(String key) {
         String value = get(key);
         return value != null && !value.isEmpty();
@@ -110,7 +123,7 @@ final class SecretStore {
     String seal(String key, String plain) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key());
-        if (key.startsWith("vehicle.oauth.") || key.startsWith("rides.")) cipher.updateAAD(key.getBytes(StandardCharsets.UTF_8));
+        if (WEB_KEY.equals(key) || key.startsWith("vehicle.oauth.") || key.startsWith("rides.")) cipher.updateAAD(key.getBytes(StandardCharsets.UTF_8));
         byte[] iv = cipher.getIV();
         byte[] encrypted = cipher.doFinal(plain.getBytes(StandardCharsets.UTF_8));
         return VERSION
@@ -132,7 +145,7 @@ final class SecretStore {
             byte[] encrypted = Base64.decode(parts[2], Base64.NO_WRAP);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(GCM_TAG_BITS, iv));
-            if (key.startsWith("vehicle.oauth.") || key.startsWith("rides.")) cipher.updateAAD(key.getBytes(StandardCharsets.UTF_8));
+            if (WEB_KEY.equals(key) || key.startsWith("vehicle.oauth.") || key.startsWith("rides.")) cipher.updateAAD(key.getBytes(StandardCharsets.UTF_8));
             return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
         } catch (Exception ignored) {
             return null;

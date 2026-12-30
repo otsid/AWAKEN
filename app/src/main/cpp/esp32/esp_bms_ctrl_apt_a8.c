@@ -86,6 +86,8 @@ static const uint8_t A8_SUM_LO_TABLE[256] = {
 
 static uint8_t s_stream[A8_STREAM_CAPACITY];
 static size_t s_stream_len;
+static bool s_f400_poll;
+static bool s_new_sample;
 
 static bool s_voltage_valid;
 static bool s_current_valid;
@@ -225,10 +227,15 @@ static bool handle_frame(const uint8_t *frame, size_t total)
     }
     if (cmd == A8_CMD_REALTIME && sub == A8_SUB_REALTIME && payload_len >= A8_REALTIME_MIN_LEN) {
         parse_realtime(payload, payload_len);
+        s_new_sample = true;
         return true;
     }
     if (cmd == A8_CMD_PARAMETER && sub >= A8_PARAM_GROUP_MIN && sub <= A8_PARAM_GROUP_MAX) {
-        /* 参数组回包只验证帧，不参与遥测（Motexa 也把它标成手动只读）。 */
+        // A checksum-verified F400 initialization reply selects its read variant.
+        // Parameter replies must never refresh the previous telemetry sample.
+        if (frame[1] == 1U && frame[2] == 2U && sub == 0x0AU && payload_len == 42U) {
+            s_f400_poll = true;
+        }
         return true;
     }
     return false;
@@ -236,6 +243,7 @@ static bool handle_frame(const uint8_t *frame, size_t total)
 
 bool esp_bms_ctrl_apt_a8_feed(const uint8_t *chunk, size_t len)
 {
+    s_new_sample = false;
     if (!chunk || len == 0U) {
         return false;
     }
@@ -294,6 +302,8 @@ bool esp_bms_ctrl_apt_a8_feed(const uint8_t *chunk, size_t len)
 void esp_bms_ctrl_apt_a8_reset(void)
 {
     s_stream_len = 0U;
+    s_f400_poll = false;
+    s_new_sample = false;
     s_voltage_valid = false;
     s_current_valid = false;
     s_rpm_valid = false;
@@ -339,7 +349,7 @@ bool esp_bms_ctrl_apt_a8_build_poll(uint16_t step, uint32_t elapsed_ms, uint8_t 
         return false;
     }
     /* 每 4 拍插一次 0x1B 变体，其余拍读标准实时帧。 */
-    const uint8_t *frame = ((step % 4U) == 3U) ? A8_VARIANT_1B_FRAME : A8_REALTIME_FRAME;
+    const uint8_t *frame = (s_f400_poll || (step % 4U) == 3U) ? A8_VARIANT_1B_FRAME : A8_REALTIME_FRAME;
     memcpy(out, frame, sizeof(A8_REALTIME_FRAME));
     *out_len = sizeof(A8_REALTIME_FRAME);
     return true;
@@ -351,6 +361,7 @@ void esp_bms_ctrl_apt_a8_telemetry(esp_bms_ctrl_telemetry_t *out)
         return;
     }
     memset(out, 0, sizeof(*out));
+    if (!s_new_sample) return;
     out->voltage_valid = s_voltage_valid;
     out->voltage_deci_v = s_voltage_deci_v;
     out->current_valid = s_current_valid;

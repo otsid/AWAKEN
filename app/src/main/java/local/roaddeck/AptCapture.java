@@ -34,11 +34,11 @@ final class AptCapture {
             if(throttleCv<50||throttleCv>500)return -1;
             return Math.max(0,Math.min(100,Math.round((throttleCv-85)*100f/335)));
         }
+        int validRpm(){
+            return tailMatch<0||tenthsV<100||tenthsV>2000?-1:Math.abs(rpm);
+        }
         int wheelSpeed(int circumferenceMm,float ratio){
-            if(tailMatch<0||tenthsV<100||tenthsV>2000||circumferenceMm<500||circumferenceMm>3000||
-                    !Float.isFinite(ratio)||ratio<1||ratio>30||Math.abs(rpm)>20000)return -1;
-            double kmh=Math.abs(rpm)*.00006*circumferenceMm/ratio;
-            return kmh<=300?(int)Math.round(kmh):-1;
+            return new WheelSpeed(WheelSpeed.MOTOR,circumferenceMm,ratio,1).estimate(validRpm());
         }
         private static int signed(byte[] b,int pos){
             return (short)((b[pos]&255)|((b[pos+1]&255)<<8));
@@ -139,11 +139,14 @@ final class AptCapture {
             }
         }
     }
-    byte[] next(long now){
-        if(!running||writing||(!live&&requests>=LIMIT)||(requests>0&&!completed))return null;
-        byte[] packet=requests==0
+    static byte[] readRequest(boolean init){
+        return init
             ?new byte[]{(byte)0xA8,2,1,0x22,0x0A,0x2A,(byte)0x95,(byte)0x8A}
             :new byte[]{(byte)0xA8,2,1,0x24,1,0x1B,(byte)0x8C,(byte)0x95};
+    }
+    byte[] next(long now){
+        if(!running||writing||(!live&&requests>=LIMIT)||(requests>0&&!completed))return null;
+        byte[] packet=readRequest(requests==0);
         requests++;
         bytes=0;
         writing=true;

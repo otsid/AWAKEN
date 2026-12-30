@@ -76,7 +76,7 @@ final class TelemetryPanel extends View implements CastPage.Trail {
     }
     void controller(AptCapture.Sample s,int wheel,String source){
         mode=CONTROLLER;
-        heading="APT A8   /   控制器诊断";
+        heading="APT F400   /   控制器诊断";
         boolean live=s!=null;
         item(0,"母线电压",live?s.voltage():"—");
         item(1,"电流 · 估算",live?s.current():"—");
@@ -90,7 +90,7 @@ final class TelemetryPanel extends View implements CastPage.Trail {
         empty=live?"电门信号超出范围":"等待控制器实时数据";
         pedal=live?"电门估算   "+throttle+"%    /    "+fmt(s.throttleCv*.01,"V"):"";
         note=source;
-        extra=!live?"只读":s.tailMatch<0?"帧尾冲突 · 禁用本帧轮速":s.tailMatch>0?"帧尾比对一致 · 未校准":"帧尾待比对 · 未校准";
+        extra=!live?"只读":s.tailMatch<0?"帧尾冲突 · 禁用本帧轮速":s.tailMatch>0?"帧尾比对一致":"帧尾待比对";
         finish();
     }
     private int throttle;

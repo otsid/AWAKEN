@@ -73,7 +73,7 @@ bool esp_bms_tianpower_feed(uint8_t *stream, size_t *stream_len, size_t stream_c
                             const uint8_t *chunk, size_t chunk_len,
                             esp_bms_bms_telemetry_t *telemetry)
 {
-    if (!stream || !stream_len || !chunk || chunk_len == 0U || !telemetry ||
+    if (!stream || !stream_len || !chunk || !telemetry ||
         chunk_len > stream_capacity || *stream_len > stream_capacity - chunk_len) {
         if (stream_len) {
             *stream_len = 0U;

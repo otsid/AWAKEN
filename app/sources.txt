@@ -1,6 +1,8 @@
 Ae5Frame.java
 Ae5Keys.java
 BarKeys.java
+AmapWeb.java
+AmapWebPage.java
 AntStatus.java
 AptCapture.java
 AppEdition.java
@@ -22,9 +24,7 @@ CarPlusRenderer.java
 CarPlusWire.java
 CarPorts.java
 CarPairing.java
-CarScanner.java
 ZeehoHotspot.java
-ScanFit.java
 CastDisplay.java
 CastFrame.java
 CastPattern.java
@@ -146,6 +146,8 @@ VehicleToken.java
 VehicleInput.java
 VehicleServices.java
 WeatherPolicy.java
+WheelSpeed.java
+WheelMeter.java
 WideDial.java
 ZeehoAccount.java
 ZeehoCloud.java

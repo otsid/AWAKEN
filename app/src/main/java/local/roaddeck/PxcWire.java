@@ -22,40 +22,40 @@ final class PxcWire {
     }
     static final class SerialCheck {
         final SerialResult result;
-        final boolean serialOk,clientOk,rescan;
+        final boolean serialOk,clientOk,checkBinding;
         private final boolean easyConn;
         private SerialCheck(SerialResult invalid){
             if(invalid!=SerialResult.EMPTY_REQUEST&&invalid!=SerialResult.MALFORMED_JSON)
                 throw new IllegalArgumentException();
             result=invalid;
-            serialOk=clientOk=rescan=easyConn=false;
+            serialOk=clientOk=checkBinding=easyConn=false;
             detail=invalid==SerialResult.EMPTY_REQUEST?"车机核对请求为空":"车机核对请求格式异常";
         }
         static SerialCheck empty(){return new SerialCheck(SerialResult.EMPTY_REQUEST);}
         static SerialCheck malformed(){return new SerialCheck(SerialResult.MALFORMED_JSON);}
         final String detail;
-        SerialCheck(Mode mode,String scanned,Object requested,boolean hasClient,Object client){
-            boolean hasCode=scanned!=null&&!scanned.trim().isEmpty();
-            serialOk=hasCode&&scanned.equals(requested);
+        SerialCheck(Mode mode,String expected,Object requested,boolean hasClient,Object client){
+            boolean hasSerial=expected!=null&&!expected.trim().isEmpty();
+            serialOk=hasSerial&&expected.equals(requested);
             // An omitted client_set has always meant the default. Explicit null is invalid.
             // AWAKEN is an explicit AE5 client type, independent of the Android app label.
             boolean awaken=hasClient&&"AWAKEN".equals(client);
             easyConn=hasClient&&EASY_CLIENT.equals(client);
             clientOk=!hasClient||CAST_CLIENT.equals(client)||(awaken&&mode==Mode.AE5)
                 ||(easyConn&&mode==Mode.ANDROID);
-            // Unsupported clients take precedence even when the QR or request SN is absent.
+            // Unsupported clients take precedence even when the stored or requested SN is absent.
             if(!clientOk)result=awaken?SerialResult.CLIENT_AWAKEN_UNSUPPORTED:
                 easyConn?SerialResult.CLIENT_EASYCONN:SerialResult.CLIENT_UNKNOWN;
-            else result=!hasCode?SerialResult.MISSING_QR_SN:serialOk?SerialResult.MATCH:SerialResult.WRONG_SN;
+            else result=!hasSerial?SerialResult.MISSING_QR_SN:serialOk?SerialResult.MATCH:SerialResult.WRONG_SN;
             String serialState;
-            if(!hasCode)serialState="缺少投屏码";
+            if(!hasSerial)serialState="未绑定";
             else if(requested==null)serialState="车机未提供";
             else if(!(requested instanceof String))serialState="车机字段格式异常";
             else if(((String)requested).trim().isEmpty())serialState="车机返回空值";
             else if(serialOk)serialState="一致";
-            else if(scanned.equalsIgnoreCase((String)requested))serialState="不一致（大小写不同）";
-            else if(scanned.trim().equals(((String)requested).trim()))serialState="不一致（首尾空白不同）";
-            else if(scanned.length()!=((String)requested).length())serialState="不一致（长度不同）";
+            else if(expected.equalsIgnoreCase((String)requested))serialState="不一致（大小写不同）";
+            else if(expected.trim().equals(((String)requested).trim()))serialState="不一致（首尾空白不同）";
+            else if(expected.length()!=((String)requested).length())serialState="不一致（长度不同）";
             else serialState="不一致（长度相同）";
             String clientState=!hasClient?"未指定，沿用默认":
                 awaken?(clientOk?"支持（AWAKEN）":"不支持（AWAKEN）"):
@@ -63,11 +63,11 @@ final class PxcWire {
                 clientOk?"支持（vehicle_cast）":
                 !(client instanceof String)?"字段格式异常":((String)client).trim().isEmpty()?"空值":"不支持";
             detail="序列号"+serialState+" · 互联类型"+clientState;
-            rescan=clientOk&&!serialOk&&(!hasCode||
+            checkBinding=clientOk&&!serialOk&&(!hasSerial||
                 requested instanceof String&&!((String)requested).trim().isEmpty());
         }
         boolean passed(){return serialOk&&clientOk;}
-        // Select a known response type only after the scanned serial has matched.
+        // Select a known response type only after the expected serial has matched.
         String replyClient(){
             if(!passed())throw new IllegalStateException("unverified serial");
             return easyConn?EASY_CLIENT:CAST_CLIENT;
@@ -75,7 +75,7 @@ final class PxcWire {
         String diagnostic(){return "[serial] "+result.name();}
         String failure(){
             if(!clientOk)return detail+"。请查看投屏记录";
-            return detail+(rescan?"。请现场扫描本车仪表当前的投屏码":"。请重新打开仪表投屏页后重试");
+            return detail+(checkBinding?"。本次投屏已停止，请核对已存热点与仪表是否匹配":"。请重新打开仪表投屏页后重试");
         }
     }
     enum Mode {
@@ -298,7 +298,7 @@ final class PxcWire {
     static boolean pull(DataInputStream in,Mode mode)throws IOException{
         Frame f=read(in,false);
         if(f.data.length!=0||(mode.strictPull()&&f.id!=0))throw new IOException("video");
-        if(mode==Mode.ANDROID&&f.op==0x70)return false;
+        if(f.op==0x70&&(mode==Mode.ANDROID||mode==Mode.ZEEHO))return false;
         if(f.op!=0x72)throw new IOException("video");
         return true;
     }
