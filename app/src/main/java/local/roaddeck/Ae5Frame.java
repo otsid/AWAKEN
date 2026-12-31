@@ -16,7 +16,31 @@ final class Ae5Frame {
     private final String[] values=new String[4];
     private Bitmap home;
     private Canvas canvas;
-    private boolean custom;
+    private boolean custom,recorded,recordFailed;
+    private Picture picture;
+    // Record on the UI thread and replay on the encoder's hardware canvas. A
+    // software-only device keeps the original bitmap path for the entire session.
+    private boolean compose(Main a,DesktopControls keys,Bitmap map,boolean fast){
+        if(fast&&!recordFailed&&android.os.Build.VERSION.SDK_INT>=28){
+            try{
+                if(picture==null)picture=new Picture();
+                Canvas recording=picture.beginRecording(WIDTH,panelHeight);
+                try{
+                    if(recording.getWidth()==WIDTH&&recording.getHeight()==panelHeight){
+                        recorded=paintPage(recording,a,keys,map);
+                        return recorded;
+                    }
+                    recordFailed=true;
+                }finally{picture.endRecording();}
+            }catch(RuntimeException unsupported){
+                picture=null;recordFailed=true;recorded=false;
+            }
+        }
+        buffer();
+        int save=canvas.save();
+        try{return custom=paintPage(canvas,a,keys,map);}
+        finally{canvas.restoreToCount(save);}
+    }
     private final CastPage data=new CastPage();
     private final CastRenderer renderer=new CastRenderer();
     private CastLayout layout;
@@ -30,18 +54,13 @@ final class Ae5Frame {
     private long lastTime=-2,lastDistance=-1;
     private int lastPeak=-2;
 
-    boolean prepare(Main a,DesktopControls keys,int height,int panel,Bitmap map){
+    boolean prepare(Main a,DesktopControls keys,int height,int panel,Bitmap map,boolean fast){
         panelHeight=panel;
         theme=a.skins.colors;
-        custom=false;
-        if(a.screen==0&&theme.id==Palette.MIST&&!theme.photo&&a.mist!=null){
-            buffer();
-            int save=canvas.save();
-            try{
-                custom=a.mist.castHome(canvas);
-                if(custom)keys.castOverlay(canvas);
-            }finally{canvas.restoreToCount(save);}
-            if(custom)return true;
+        custom=false;recorded=false;
+        if(a.screen==0&&(a.wingPage&&a.wing!=null||
+                theme.id==Palette.MIST&&!theme.photo&&a.mist!=null)){
+            if(compose(a,keys,map,fast))return true;
         }
         snapshot(a,keys.visibleMenu(),keys);
         split=CastSize.split(height,a.background.getHeight(),a.castDockTop(),keys.quickOpen(),panelHeight);
@@ -58,27 +77,56 @@ final class Ae5Frame {
         }
         if(lastPeak!=peak){lastPeak=peak;values[3]=peak<0?"—":String.valueOf(peak);}
         if(!CastLayout.secondary(a.screen,a.vehicle.castPage()))return false;
-        buffer();
         try{
             if(!CastViews.read(a,data))return false;
             boolean full=data.kind==CastPage.Kind.DRIVE||data.kind==CastPage.Kind.MAP&&a.fullMap;
             if(layout==null||layout.height!=panelHeight||layout.fullscreen!=full||layout.menu!=(count>0))
                 layout=new CastLayout(panelHeight,count>0,full);
-            renderer.draw(canvas,layout,data,theme,map);
-            if(layout.footer>0){
-                int save=canvas.save();
-                try{
-                    canvas.translate(0,layout.bottom);
-                    if(count>0)commands(canvas,layout.footer);else row(canvas,layout.footer);
-                }finally{canvas.restoreToCount(save);}
-            }
-            if(keys.quickOpen())keys.castOverlay(canvas);
-            custom=true;
-            return true;
+            return compose(a,keys,map,fast);
         }finally{data.clear();}
     }
+    private boolean paintPage(Canvas canvas,Main a,DesktopControls keys,Bitmap map){
+        if(a.screen==0){
+            if(a.wingPage)a.wing.castHome(canvas,map);
+            else if(!a.mist.castHome(canvas))return false;
+            keys.castOverlay(canvas);
+            return true;
+        }
+        boolean full=layout.fullscreen;
+        renderer.draw(canvas,layout,data,theme,map,a.wingPage?a.wing:null);
+        if(a.wingPage&&!full){
+            if(count>0){
+                int save=canvas.save(),h=panelHeight-LightwingMotion.y(LightwingMotion.DOCK,panelHeight);
+                try{canvas.translate(0,panelHeight-h);commands(canvas,h);}
+                finally{canvas.restoreToCount(save);}
+            }
+        }else if(layout.footer>0){
+            int save=canvas.save();
+            try{
+                canvas.translate(0,layout.bottom);
+                if(count>0)commands(canvas,layout.footer);else row(canvas,layout.footer);
+            }finally{canvas.restoreToCount(save);}
+        }
+        if(keys.quickOpen())keys.castOverlay(canvas);
+        return true;
+    }
     void draw(Canvas c,Bitmap window){
-        if(custom){c.drawBitmap(home,0,0,null);return;}
+        if(recorded){
+            int save=c.save();
+            try{c.drawPicture(picture);}
+            catch(RuntimeException unsupported){
+                recordFailed=true;
+                c.restoreToCount(save);
+                c.drawColor(Color.BLACK);
+                return;
+            }
+            c.restoreToCount(save);return;
+        }
+        if(custom){
+            // Encoder coordinates are pixels, independent of the phone's display density.
+            dst.set(0,0,WIDTH,panelHeight);
+            c.drawBitmap(home,null,dst,null);return;
+        }
         int w=window.getWidth(),h=window.getHeight(),extra=panelHeight-h;
         c.drawColor(theme.base);
         if(count>0&&extra<100&&panelHeight<HEIGHT){

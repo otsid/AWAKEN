@@ -15,7 +15,8 @@ final class CarLinkMenu extends LinearLayout {
     private final TextView protocol,input,display,rate;
     private final LinearLayout outputRow;
     private static final String FULL="cast.direct.full",FAST="cast.direct.60";
-    private boolean fullscreen,fast;
+    private static final String BALANCED="cast.direct.balanced";
+    private boolean fullscreen,fast,balanced;
     private PxcWire.Mode mode;
     private Feed feed=Feed.DECK;
     enum Feed {
@@ -67,7 +68,7 @@ final class CarLinkMenu extends LinearLayout {
         paint(protocol,false);paint(input,false);
         int row=compact?36:44,gap=compact?4:6;
         right.addView(protocol,slot(row,gap));right.addView(input,slot(row,gap));
-        fullscreen=a.prefs.getBoolean(FULL,true);fast=a.prefs.getBoolean(FAST,true);
+        fullscreen=a.prefs.getBoolean(FULL,true);fast=a.prefs.getBoolean(FAST,true);balanced=a.prefs.getBoolean(BALANCED,false);
         outputRow=new LinearLayout(a);
         display=button("",()->chooseOutput(true));rate=button("",()->chooseOutput(false));
         paint(display,false);paint(rate,false);
@@ -85,27 +86,37 @@ final class CarLinkMenu extends LinearLayout {
     Feed feed(){return feed;}
     PxcWire.Mode mode(){return mode;}
     private boolean adjustable(){return feed==Feed.DECK||feed==Feed.PLUS||feed==Feed.PATTERN;}
+    private boolean nativeMode(){return mode==PxcWire.Mode.ZEEHO;}
+    private boolean priority(){return fast&&(!nativeMode()||!balanced);}
     PxcWire.Output output(){
-        return adjustable()?new PxcWire.Output(fullscreen,fast?60:30):PxcWire.Output.UNCHANGED;
+        return adjustable()?new PxcWire.Output(fullscreen,fast?60:30,priority()):PxcWire.Output.UNCHANGED;
     }
     private void chooseOutput(boolean screen){
         CharSequence[] options=screen?new String[]{"全屏 · 优先 1024×600","原始比例 · 按仪表分配区域"}:
-            new String[]{"60 FPS · 优先流畅","30 FPS · 降低负载"};
+            nativeMode()?new String[]{"60 帧优先","30 FPS · 降低负载","自适应 · 最高 60 FPS"}:
+            new String[]{"60 帧优先","30 FPS · 降低负载"};
         new DriveDialog.Builder(a).setTitle(screen?"输出模式":"帧率上限")
             .setMessage(screen?"全屏优先请求 1024×600。仪表限高时，桌面自动重排，智能车联等比显示，边缘可能留黑。":
-                "AWAKEN 桌面和智能车联共用，实际帧率取决于车机协商、拉帧和画面更新速度。")
-            .setSingleChoiceItems(options,(screen?fullscreen:fast)?0:1,(d,i)->{
-                if(screen)fullscreen=i==0;else fast=i==0;
-                a.prefs.edit().putBoolean(screen?FULL:FAST,i==0).apply();
+                "以仪表协商和拉帧为准。60 帧优先保留协商帧率上限，实际速度取决于画面更新、编码和网络。"+
+                (nativeMode()?"自适应会按负载降低帧率和码率。":""))
+            .setSingleChoiceItems(options,screen?(fullscreen?0:1):!fast?1:priority()?0:2,(d,i)->{
+                if(screen){
+                    fullscreen=i==0;
+                    a.prefs.edit().putBoolean(FULL,fullscreen).apply();
+                }else{
+                    fast=i!=1;balanced=i==2;
+                    a.prefs.edit().putBoolean(FAST,fast).putBoolean(BALANCED,balanced).apply();
+                }
                 refreshChoices();
             }).setNegativeButton("取消",null).show();
     }
     private void refreshChoices(){
         outputRow.setVisibility(adjustable()?VISIBLE:GONE);
         display.setText((fullscreen?"全屏":"原始比例")+"  ﹀");
-        rate.setText((fast?"60":"30")+" FPS  ﹀");
+        String choice=!fast?"30 FPS":priority()?"60 帧优先":"自适应";
+        rate.setText(choice+"  ﹀");
         display.setContentDescription("输出模式 · "+(fullscreen?"全屏":"原始比例"));
-        rate.setContentDescription("帧率上限 · "+(fast?"60":"30")+" FPS");
+        rate.setContentDescription("帧率上限 · "+choice);
         protocol.setText("协议 · "+mode.label+"  ﹀");
         input.setText("画面 · "+(host==null?feed.label:host.title)+"  ﹀");
     }

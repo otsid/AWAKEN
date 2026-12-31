@@ -237,7 +237,7 @@ final class DesktopControls {
             int step=action==PREV?-1:1;
             if(quick)shortcut=CastMenu.moveTile(shortcut,step);
             else{
-                int next=CastMenu.moveHome(focus,step);
+                int next=a.wingPage?LightwingMotion.move(focus,step):CastMenu.moveHome(focus,step);
                 if(a.screen!=0)a.go(0);
                 focus=next;
             }
@@ -339,7 +339,8 @@ final class DesktopControls {
                 p.setColor(0xffc5d2d6);p.setTextSize(19);
                 c.drawText("↑ ↓  选择       SET  进入       BACK  返回",0,178,p);
             }else if(a.screen==0){
-                if(ae5)a.mist.castFocus(focus,bounds,h);
+                if(ae5&&a.wingPage)a.wing.castFocus(focus,bounds,h);
+                else if(ae5)a.mist.castFocus(focus,bounds,h);
                 else{
                     View v=a.castTarget(focus);
                     if(v==null||!v.isShown())v=a.background;

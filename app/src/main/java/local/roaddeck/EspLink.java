@@ -2,6 +2,7 @@ package local.roaddeck;
 
 import android.bluetooth.*;
 import android.bluetooth.le.*;
+import android.os.Build;
 import android.os.SystemClock;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -19,7 +20,19 @@ final class EspLink {
     private final VehicleCenter center;
     private final Main a;
     private final int page;
-    private final Runnable timeout=()->stop("未收到有效状态 · 核对型号与授权");
+    private final Runnable timeout=()->stop(timeoutReason());
+    private boolean receivedBytes,mtuPending;
+    private String timeoutReason(){
+        if(model.id==109)return "未收到有效电量广播";
+        if(!ready){
+            if(rx!=null)return "状态订阅超时";
+            if(discovering)return "服务发现超时";
+            return mtuPending?"MTU 协商超时":"蓝牙连接超时";
+        }
+        if(last>0)return "实时数据中断";
+        if(!receivedBytes)return "查询无回包";
+        return model.id==6?"已收数据 · 无有效 F3":"已收数据 · 无有效状态";
+    }
     private final Runnable tick=this::send;
     private final Runnable writeTimeout=()->stop("查询写入超时 · 请重新连接");
     private BluetoothGatt gatt;
@@ -54,7 +67,7 @@ final class EspLink {
         a.timer.removeCallbacks(timeout);a.timer.removeCallbacks(tick);
         a.timer.removeCallbacks(writeTimeout);
         BluetoothGatt old=gatt;
-        gatt=null;rx=tx=initTx=pending=null;ready=discovering=aptPair=false;dl=null;
+        gatt=null;rx=tx=initTx=pending=null;ready=discovering=aptPair=receivedBytes=mtuPending=false;dl=null;
         if(active()){
             owners[page]=null;
             resetProtocol(model.id,null);
@@ -115,7 +128,16 @@ final class EspLink {
             try{bytes=dl.receive(bytes,now);}catch(Exception e){stop("电岭会话校验失败");return;}
             if(bytes==null)return;
         }
-        if(data.merge(feed(model.id,bytes),now)){
+        receivedBytes=true;
+        int[] values=feed(model.id,bytes);
+        if(page==1?data.mergeController(model.id,values,now):data.merge(values,now)){
+            // Only F3 carries current and RPM. A status page may supply gear/fault
+            // values, but cannot signal live telemetry or extend its deadline.
+            if(model.id==6&&!EspData.suniuRealtime(values)){
+                if(last==0)message="已收状态 · 等待 F3";
+                if(values[EspData.GEAR]!=EspData.NONE)center.refreshGear();
+                return;
+            }
             if(model.id==105&&last==0){
                 a.timer.removeCallbacks(tick);
                 a.timer.postDelayed(tick,model.interval(true));
@@ -128,7 +150,8 @@ final class EspLink {
     }
     private void discover(){
         if(discovering)return;
-        discovering=true;
+        mtuPending=false;discovering=true;
+        message="正在读取设备服务";
         if(!gatt.discoverServices())stop("无法读取设备服务");
     }
     private void subscribe(){
@@ -136,14 +159,13 @@ final class EspLink {
         EspModel.Channels<BluetoothGattCharacteristic> channels=new EspModel.Channels<>(model);
         for(BluetoothGattService service:gatt.getServices()){
             UUID id=service.getUuid();
-            if(model.service!=null?!model.service.equals(id):!serialService(id))continue;
+            if(!model.acceptsService(id))continue;
             for(BluetoothGattCharacteristic r:service.getCharacteristics()){
-                if(model.notify!=null&&!model.notify.equals(r.getUuid()))continue;
-                if((r.getProperties()&(PROPERTY_NOTIFY|PROPERTY_INDICATE))==0||r.getDescriptor(CCC)==null)continue;
+                if(!model.acceptsNotify(r.getUuid(),(r.getProperties()&(PROPERTY_NOTIFY|PROPERTY_INDICATE))!=0,
+                        r.getDescriptor(CCC)!=null))continue;
                 for(BluetoothGattCharacteristic w:service.getCharacteristics()){
-                    if(model.write!=null&&!model.write.equals(w.getUuid()))continue;
-                    int flags=model.id==107?PROPERTY_WRITE:PROPERTY_WRITE|PROPERTY_WRITE_NO_RESPONSE;
-                    if((w.getProperties()&flags)==0)continue;
+                    if(!model.acceptsWrite(w.getUuid(),(w.getProperties()&PROPERTY_WRITE)!=0,
+                            (w.getProperties()&PROPERTY_WRITE_NO_RESPONSE)!=0))continue;
                     channels.offer(id,r,r.getUuid(),(r.getProperties()&PROPERTY_NOTIFY)!=0,
                         w,w.getUuid(),(w.getProperties()&PROPERTY_WRITE_NO_RESPONSE)!=0);
                 }
@@ -155,16 +177,20 @@ final class EspLink {
         }
         rx=channels.rx;tx=channels.tx;aptPair=channels.aptPair();
         initTx=channels.dualWrite()?channels.init:tx;
+        message="正在订阅设备状态";
         BluetoothGattDescriptor ccc=rx.getDescriptor(CCC);
         byte[] enable=(rx.getProperties()&PROPERTY_NOTIFY)!=0?BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE:
             BluetoothGattDescriptor.ENABLE_INDICATION_VALUE;
-        if(!gatt.setCharacteristicNotification(rx,true)||!ccc.setValue(enable)||!gatt.writeDescriptor(ccc))
-            stop("无法订阅状态");
+        if(!gatt.setCharacteristicNotification(rx,true)){stop("无法开启通知");return;}
+        boolean accepted=Build.VERSION.SDK_INT>=33?gatt.writeDescriptor(ccc,enable)==BluetoothStatusCodes.SUCCESS:
+            ccc.setValue(enable)&&gatt.writeDescriptor(ccc);
+        if(!accepted)stop("无法订阅状态");
     }
-    private static boolean serialService(UUID id){
-        return id.equals(EspModel.uuid("ffe0"))||id.equals(EspModel.uuid("fff0"))||
-            id.equals(EspModel.uuid("ff00"))||id.equals(EspModel.uuid("ffe5"))||
-            id.equals(EspModel.uuid("6e400001-b5a3-f393-e0a9-e50e24dcca9e"));
+    private boolean writeQuery(byte[] bytes,int type){
+        // Avoid sharing the mutable notification value with a write on the same characteristic.
+        if(Build.VERSION.SDK_INT>=33)return gatt.writeCharacteristic(pending,bytes,type)==BluetoothStatusCodes.SUCCESS;
+        pending.setWriteType(type);
+        return pending.setValue(bytes)&&gatt.writeCharacteristic(pending);
     }
     private void send(){
         if(!active()||!ready||gatt==null)return;
@@ -183,9 +209,8 @@ final class EspLink {
                     pending=step==0?initTx:tx;
                     int type=model.id==107||(pending.getProperties()&PROPERTY_WRITE_NO_RESPONSE)==0?
                         WRITE_TYPE_DEFAULT:WRITE_TYPE_NO_RESPONSE;
-                    pending.setWriteType(type);
                     a.timer.postDelayed(writeTimeout,5000);
-                    if(!pending.setValue(request)||!gatt.writeCharacteristic(pending)){stop("设备未接受查询");return;}
+                    if(!writeQuery(request,type)){stop("设备未接受查询");return;}
                 }
                 step++;
             }catch(Exception e){stop("查询失败 · 请检查设备");return;}
@@ -201,8 +226,13 @@ final class EspLink {
     private final BluetoothGattCallback events=new BluetoothGattCallback(){
         @Override public void onConnectionStateChange(BluetoothGatt g,int status,int state){
             run(g,()->{
-                if(status!=0||state==BluetoothProfile.STATE_DISCONNECTED){stop("连接已断开");return;}
-                if(state==BluetoothProfile.STATE_CONNECTED&&!g.requestMtu(model.mtu()))discover();
+                if(status!=0||state==BluetoothProfile.STATE_DISCONNECTED){
+                    stop(status!=0?"蓝牙断开 · "+status:"连接已断开");return;
+                }
+                if(state==BluetoothProfile.STATE_CONNECTED&&!mtuPending&&!discovering){
+                    mtuPending=true;message="正在协商 MTU";
+                    if(!g.requestMtu(model.mtu()))discover();
+                }
             });
         }
         @Override public void onMtuChanged(BluetoothGatt g,int size,int status){
@@ -215,7 +245,7 @@ final class EspLink {
             run(g,()->{
                 if(ready||d.getCharacteristic()!=rx||!d.getUuid().equals(CCC))return;
                 if(status!=0){stop("订阅失败");return;}
-                started=SystemClock.elapsedRealtime();ready=true;message="等待状态帧";arm(15000);send();
+                started=SystemClock.elapsedRealtime();ready=true;message=model.id==6?"等待速牛 F3":"等待状态帧";arm(15000);send();
             });
         }
         @Override public void onCharacteristicWrite(BluetoothGatt g,BluetoothGattCharacteristic c,int status){
@@ -224,15 +254,16 @@ final class EspLink {
                 a.timer.removeCallbacks(writeTimeout);
                 if(status!=0){stop("设备拒绝查询");return;}
                 pending=null;
-                if(model.id==7||model.id==105)c.setValue(new byte[0]);
+                if(Build.VERSION.SDK_INT<33&&(model.id==7||model.id==105))c.setValue(new byte[0]);
             });
         }
         @Override public void onCharacteristicChanged(BluetoothGatt g,BluetoothGattCharacteristic c){
-            byte[] value=c.getValue();
-            if(value!=null)onCharacteristicChanged(g,c,value.clone());
+            if(Build.VERSION.SDK_INT<33)onCharacteristicChanged(g,c,c.getValue());
         }
         @Override public void onCharacteristicChanged(BluetoothGatt g,BluetoothGattCharacteristic c,byte[] value){
-            run(g,()->{if(ready&&c==rx)receive(value);});
+            if(value==null||value.length==0||value.length>512)return;
+            byte[] copy=value.clone();
+            run(g,()->{if(ready&&c==rx)receive(copy);});
         }
     };
 }

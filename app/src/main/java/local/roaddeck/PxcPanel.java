@@ -273,7 +273,7 @@ final class PxcPanel {
     private void startVerified(Link link,InetAddress target){
         if(!valid())return;
         PxcWire.Output current=a.settings.car.output();
-        if(feed!=a.settings.car.feed()||host!=a.settings.car.host()||mode!=a.settings.car.mode()||current.full!=output.full||current.fps!=output.fps){
+        if(feed!=a.settings.car.feed()||host!=a.settings.car.host()||mode!=a.settings.car.mode()||current.full!=output.full||current.fps!=output.fps||current.priority!=output.priority){
             a.tell("投屏选项已变化，请重新确认");return;
         }
         if(feed==Feed.PLUS&&!new CarHostLauncher(a).available(host)){a.tell("车联组件不可用，请重新选择投屏画面");return;}

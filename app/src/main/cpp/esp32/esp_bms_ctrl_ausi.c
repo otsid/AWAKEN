@@ -15,7 +15,7 @@
  *   +12 转速(+(-20000))、+14 相电流、+16 弱磁电流、+18 MOS 温度、+20 电机温度、+22 转把电压。
  */
 
-#define AUSI_STREAM_CAPACITY 256U
+#define AUSI_STREAM_CAPACITY AWAKEN_CTRL_STREAM_CAPACITY
 #define AUSI_PAYLOAD_CAPACITY 64U
 
 #define AUSI_HEAD 0xAAU

@@ -70,6 +70,13 @@ final class PxcDiagnostics {
     private static final int LIMIT=8192;
     private long start=-1,last,bytes,work,frames,decodedAtStart,updates,total;
     private String rates="",detail="";
+    // One reusable sample on the encoder thread. Times are monotonic nanoseconds.
+    static final class Timing {
+        long beforePull,pulled,started,submitted,encoded,finished;
+        int limit;
+    }
+    private long pullWait,pacing,draw,encode,send,measured;
+    private int limit;
     private volatile String notice="";
     String notice(){return notice;}
 
@@ -103,18 +110,29 @@ final class PxcDiagnostics {
     // The first successful send is the time origin. Count intervals after
     // it so waiting for the first pull does not dilute the measured speed.
     boolean sent(long now,int length,long cost,long decoded){
+        return sent(now,length,cost,decoded,null);
+    }
+    boolean sent(long now,int length,long cost,long decoded,Timing t){
         if(active==null)return false;
         total++;
         if(!paused)previous="";
         if(start<0||now<last){
             start=last=now;bytes=work=frames=updates=0;decodedAtStart=decoded;
+            pullWait=pacing=draw=encode=send=measured=0;
             return false;
         }
         last=now;bytes+=length;work+=cost;frames++;
+        if(t!=null&&t.beforePull<=t.pulled&&t.pulled<=t.started&&t.started<=t.submitted
+                &&t.submitted<=t.encoded&&t.encoded<=t.finished){
+            pullWait+=t.pulled-t.beforePull;pacing+=t.started-t.pulled;
+            draw+=t.submitted-t.started;encode+=t.encoded-t.submitted;send+=t.finished-t.encoded;
+            limit=t.limit;measured++;
+        }
         updates=decoded<0?-1:Math.max(0,decoded-decodedAtStart);
         if(now-start<5000)return false;
         publish();
         start=now;bytes=work=frames=0;decodedAtStart=decoded;
+        pullWait=pacing=draw=encode=send=measured=0;
         return true;
     }
     private void publish(){
@@ -123,10 +141,18 @@ final class PxcDiagnostics {
             frames*1000.0/ms,bytes*.008/ms);
         rates="手机发送  "+speed+" · 平均处理 "+Math.round(work/(double)frames)+" ms";
         detail=updates<0?"":String.format(java.util.Locale.ROOT,"\n车联画面更新  %.1f fps",updates*1000.0/ms);
+        if(measured>0){
+            double divisor=measured*1000000d;
+            detail+=String.format(java.util.Locale.ROOT,
+                "\n当前上限 %d fps · 每帧平均 (ms)  等待拉帧 %.1f · 节流 %.1f · 采集绘制 %.1f · 编码等待 %.1f · 发送 %.1f",
+                limit,pullWait/divisor,pacing/divisor,draw/divisor,encode/divisor,send/divisor);
+        }
         notice=paused?"车联画面暂停更新":active.width+"×"+active.height+" · "+speed;
     }
+    String interval(){return paused?"":rates;}
     void finish(){
-        if(start>=0&&frames>0&&last-start>=1000&&rates.isEmpty())publish();
+        // Preserve a full sample only when the tail is too short to measure.
+        if(start>=0&&frames>0&&last-start>=1000)publish();
     }
     void append(long elapsed,String message){
         lines.append('\n').append(elapsed).append(" ms  ").append(message,0,Math.min(512,message.length()));

@@ -6,9 +6,9 @@ import android.widget.TextView;
 
 /** One identity per preset. The same face is used by Canvas, TextClock and text controls. */
 final class ThemeType {
-    private static final String[] FAMILY={"sans-serif","sans-serif-condensed","serif","sans-serif-medium","sans-serif","sans-serif","sans-serif","sans-serif-medium","sans-serif-medium","sans-serif-medium","sans-serif"};
-    private static final int[] WEIGHT={450,570,480,450,520,460,535,500,540,510,500};
-    private static final float[] TRACK={.015f,.025f,.035f,.018f,.018f,.01f,.015f,0f,.01f,.013f,.014f};
+    private static final String[] FAMILY={"sans-serif","sans-serif-condensed","serif","sans-serif-medium","sans-serif","sans-serif","sans-serif","sans-serif-medium","sans-serif-medium","sans-serif-medium","sans-serif","sans-serif"};
+    private static final int[] WEIGHT={450,570,480,450,520,460,535,500,540,510,500,480};
+    private static final float[] TRACK={.015f,.025f,.035f,.018f,.018f,.01f,.015f,0f,.01f,.013f,.014f,.008f};
     private static final Typeface[][] faces=new Typeface[Palette.NAMES.length][3];
     static void init(Main a){
         for(int i=0;i<Palette.NAMES.length;i++)for(int j=0;j<3;j++){

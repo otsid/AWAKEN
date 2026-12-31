@@ -104,11 +104,13 @@ final class PxcWire {
         static final Output UNCHANGED=new Output(false,0);
         final boolean full;
         final int fps;
-        Output(boolean full,int fps){
+        final boolean priority;
+        Output(boolean full,int fps){this(full,fps,false);}
+        Output(boolean full,int fps,boolean priority){
             if(fps!=0&&fps!=30&&fps!=60)throw new IllegalArgumentException("fps");
-            this.full=full;this.fps=fps;
+            this.full=full;this.fps=fps;this.priority=priority&&fps==60;
         }
-        String label(){return (full?"全屏优先 1024×600":"原始比例")+" · 最高 "+fps+" FPS";}
+        String label(){return (full?"全屏优先 1024×600":"原始比例")+" · 最高 "+fps+" FPS"+(priority?" · 帧率优先":"");}
         String display(Mode mode){
             return full&&(mode==Mode.ANDROID||mode==Mode.ZEEHO)?"fullscreen":mode.display();
         }
@@ -314,6 +316,22 @@ final class PxcWire {
         }
         return false;
     }
+    // A single encoder thread owns this buffer until its synchronous send finishes.
+    // Codec config and partial output buffers belong to the same access unit.
+    static final class AccessUnit extends ByteArrayOutputStream {
+        private static final int MAX=2*1024*1024;
+        AccessUnit(){super(65536);}
+        byte[] storage(){return buf;}
+        void append(ByteBuffer source,int offset,int length){
+            if(source==null||offset<0||length<0||length>MAX-count||offset>source.capacity()-length)
+                throw new IllegalStateException("invalid AVC buffer");
+            int end=count+length;
+            if(end>buf.length)buf=Arrays.copyOf(buf,Math.min(MAX,Math.max(end,buf.length*2)));
+            source.limit(offset+length);source.position(offset);
+            source.get(buf,count,length);
+            count=end;
+        }
+    }
     static byte[] firstAccessUnit(byte[] packet,byte[] config)throws IOException{
         if(randomAccess(packet))return packet;
         if(config!=null&&config.length>0&&config.length<=65536&&packet.length<=2097152-config.length){
@@ -324,13 +342,16 @@ final class PxcWire {
         throw new IOException("missing AVC random access unit");
     }
     static void video(DataOutputStream out,byte[] frame,boolean first)throws IOException{
-        if(frame.length<5||frame.length>2097152||frame[0]!=0||frame[1]!=0)throw new IOException("H264");
+        video(out,frame,frame.length,first);
+    }
+    static void video(DataOutputStream out,byte[] frame,int length,boolean first)throws IOException{
+        if(length<5||length>frame.length||length>2097152||frame[0]!=0||frame[1]!=0)throw new IOException("H264");
         boolean pad=frame[2]==1;
         if(!pad&&(frame[2]!=0||frame[3]!=1))throw new IOException("Annex B");
         if(first)out.writeLong(0);
-        out.writeInt(Integer.reverseBytes(frame.length+(pad?1:0)));
+        out.writeInt(Integer.reverseBytes(length+(pad?1:0)));
         if(pad)out.writeByte(0);
-        out.write(frame);
+        out.write(frame,0,length);
         out.flush();
     }
     // Android's traditional stream has a compact capture offer and no frame index.

@@ -132,6 +132,10 @@ final class VehicleStrip extends LinearLayout {
         setBackground(a.skins.surface(theme.panel,Palette.alpha(theme.accent,66),18,ThemeSurface.PANEL));
         for(Cell cell:cells)cell.invalidate();
     }
+    int wingPercent(){return last!=null&&last.bms?last.data.percent:-1;}
+    double signedPower(long now){
+        return LightwingMotion.signedPower(last!=null&&last.bms?last.data.live:null,now);
+    }
     String mistValue(int index){
         Cell c=cells[index];
         if(c.getVisibility()!=VISIBLE||c.empty)return "—";
@@ -193,6 +197,7 @@ final class VehicleStrip extends LinearLayout {
         cells[2].set(bms,data.last,data.lastUnit);
         cells[3].set(tyres,f,tireSuffix(ft));
         cells[4].set(tyres,r,tireSuffix(rt));
+        if(a.wingPage)a.wing.refresh();
         if(a.thunderPage){a.thunder.instruments();a.thunder.invalidate();}
     }
 

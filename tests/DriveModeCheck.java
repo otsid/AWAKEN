@@ -21,6 +21,13 @@ public final class DriveModeCheck {
             }
         }
         assert DriveMode.from(null)==null;
+        assert DriveMode.dashboard(null)==null&&DriveMode.dashboard(DriveMode.MISSING)==null;
+        for(int i=0;i<=255;i++){
+            DriveMode value=DriveMode.level(i);
+            assert DriveMode.dashboard(value)==(i==0||i==255?null:value);
+        }
+        assert DriveMode.dashboard(DriveMode.R)==DriveMode.R;
+        assert DriveMode.MISSING.name().equals("—");
     }
     public static void main(String[] args){
         mapping();

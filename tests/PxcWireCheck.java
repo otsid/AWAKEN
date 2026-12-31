@@ -35,7 +35,35 @@ public final class PxcWireCheck {
         for(IOException fatal:new IOException[]{new BindException(),new SocketException(),new EOFException()})
             assert !new ZeehoAnnouncement(10930).retry(fatal);
     }
+    static void accessUnits()throws Exception{
+        AccessUnit unit=new AccessUnit();
+        java.nio.ByteBuffer direct=java.nio.ByteBuffer.allocateDirect(12);
+        direct.put(new byte[]{9,9,0,0,1,103,42,0,0,1,104,1});
+        unit.append(direct.asReadOnlyBuffer(),2,5);
+        unit.append(direct.asReadOnlyBuffer(),7,5);
+        byte[] slice={0,0,1,101,15};
+        unit.append(java.nio.ByteBuffer.wrap(slice),0,slice.length);
+        assert unit.size()==15&&randomAccess(unit.toByteArray());
+        byte[] large=new byte[90000];large[89999]=87;
+        unit.append(java.nio.ByteBuffer.wrap(large),0,large.length);
+        assert unit.size()==90015&&unit.storage()[90014]==87&&unit.storage()[3]==103;
+        byte[] backing=unit.storage();
+        unit.reset();
+        unit.append(java.nio.ByteBuffer.wrap(slice),0,5);
+        assert unit.storage()==backing&&Arrays.equals(unit.toByteArray(),slice);
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        video(new DataOutputStream(out),unit.storage(),unit.size(),false);
+        assert out.size()==10;
+        for(int[] invalid:new int[][]{{-1,1},{0,-1},{8,5},{Integer.MAX_VALUE,4}}){
+            try{unit.append(direct,invalid[0],invalid[1]);throw new AssertionError();}
+            catch(IllegalStateException expected){assert unit.size()==5;}
+        }
+        unit.append(java.nio.ByteBuffer.allocate(2097147),0,2097147);
+        try{unit.append(direct,0,1);throw new AssertionError();}
+        catch(IllegalStateException expected){assert unit.size()==2097152;}
+    }
     public static void main(String[] args)throws Exception{
+        accessUnits();
         announcementFallback();
         assert new SerialCheck(Mode.ANDROID,"demo","demo",true,"vehicle_cast").passed();
         assert new SerialCheck(Mode.ANDROID,"demo","demo",false,null).passed();
@@ -340,6 +368,15 @@ public final class PxcWireCheck {
         video(out,new byte[]{0,0,0,1,65},false);
         assert Arrays.equals(raw.toByteArray(),new byte[]{0,0,0,0,0,0,0,0,6,0,0,0,0,0,0,1,103,42,5,0,0,0,0,0,0,1,65});
         reject(()->video(out,new byte[10],false));
+        raw.reset();
+        byte[] reusable={0,0,1,65,45,61,62,63};
+        video(out,reusable,5,false);
+        assert Arrays.equals(raw.toByteArray(),new byte[]{6,0,0,0,0,0,0,1,65,45});
+        reject(()->video(out,reusable,4,false));
+        reject(()->video(out,reusable,9,false));
+        Output priority=new Output(true,60,true);
+        assert priority.priority&&!new Output(true,30,true).priority;
+        assert priority.limit(new Profile(600,30,3000000),30).fps==30;
         System.out.println("PXC port roles, media grace, address, framing, media echo, display size, video prefix and invalid requests passed");
     }
 }

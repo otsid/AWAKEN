@@ -2,9 +2,9 @@ package local.roaddeck;
 
 /** Stable keys. Colors are opaque sRGB; photo dimming is independent of the map style. */
 final class Palette {
-    static final int RIDGE=0, SPORT=1, HALO=2, ICE=3, RUSH=4, PRISM=5, EVA=6, MIST=7, DOOM=8, DUSK=9, THUNDER=10;
+    static final int RIDGE=0, SPORT=1, HALO=2, ICE=3, RUSH=4, PRISM=5, EVA=6, MIST=7, DOOM=8, DUSK=9, THUNDER=10, WING=11;
     // Stable IDs: earlier builds persisted 1, 4 and 6, not grid positions.
-    private static final int[] AVAILABLE={SPORT,RUSH,EVA,MIST,DOOM,DUSK,THUNDER};
+    private static final int[] AVAILABLE={SPORT,RUSH,EVA,MIST,DOOM,DUSK,THUNDER,WING};
     static int[] available(){return AVAILABLE.clone();}
     // Keep rows usable as the catalog grows. Extra entries scroll vertically.
     static int galleryRow(int height,int count,int gap,int min,int max){
@@ -15,13 +15,13 @@ final class Palette {
         for(int id:AVAILABLE)if(id==saved)return id;
         return SPORT;
     }
-    static final String[] NAMES={"","KTM风格","","","极速光轨","","初号机","玄白 MIST","Doom","暮光 DUSK","雷霆 THUNDER"};
-    static final String[] TAGS={"RIDGE","KTM","HALO","AURORA","RUSH","PRISM","EVA / 01","MIST","DOOM","DUSK","THUNDER"};
-    static final int[] COLORS={0xffffc68a,0xffff651b,0xffffbd87,0xff61eddf,0xffe298ff,0xffbfafff,0xffceff60,0xff88634f,0xff65ffb4,0xffffbc82,0xffffcd5f,0xff81bfff,0xffc3a4ff,0xffff91a6,0xffb9ed7d,0xff82ff9a};
-    static final String[] LABELS={"杏色","竞速橙","香槟金","薄荷青","霓虹紫","雾紫","荧光绿","暖棕","幽焰绿","暮光金","雷霆金","冰川蓝","藤紫","蔷薇","青柠","幽绿"};
-    static final int[] BASE={0xff0b191a,0xff08090b,0xff190f0e,0xff051323,0xff080611,0xff0c0b15,0xff100e1e,0xfff4f0e9,0xff030d0e,0xff090910,0xff0d0d0d};
-    static final int[] PANELS={0xf016292b,0xf0131519,0xee31201d,0xee0a243b,0xed191429,0xf51c1a2c,0xf126203c,0xffe9e2d8,0xff0c211e,0xff211b22,0xff211e18};
-    static final int[] SUPPORT={0xffc5d2d6,0xffd0d2d6,0xffddcec2,0xffbad6e8,0xffddd3ef,0xffc7c2d8,0xffcdc5e5,0xff605953,0xffb2cac3,0xffd7c6bf,0xffded8cb};
+    static final String[] NAMES={"","KTM风格","","","极速光轨","","初号机","玄白 MIST","Doom","暮光 DUSK","雷霆 THUNDER","SU7座舱"};
+    static final String[] TAGS={"RIDGE","KTM","HALO","AURORA","RUSH","PRISM","EVA / 01","MIST","DOOM","DUSK","THUNDER","SU7"};
+    static final int[] COLORS={0xffffc68a,0xffff651b,0xffffbd87,0xff61eddf,0xffe298ff,0xffbfafff,0xffceff60,0xff88634f,0xff65ffb4,0xffffbc82,0xffffcd5f,0xff57dce6,0xff81bfff,0xffc3a4ff,0xffff91a6,0xffb9ed7d,0xff82ff9a};
+    static final String[] LABELS={"杏色","竞速橙","香槟金","薄荷青","霓虹紫","雾紫","荧光绿","暖棕","幽焰绿","暮光金","雷霆金","海湾青","冰川蓝","藤紫","蔷薇","青柠","幽绿"};
+    static final int[] BASE={0xff0b191a,0xff08090b,0xff190f0e,0xff051323,0xff080611,0xff0c0b15,0xff100e1e,0xfff4f0e9,0xff030d0e,0xff090910,0xff0d0d0d,0xff06101a};
+    static final int[] PANELS={0xf016292b,0xf0131519,0xee31201d,0xee0a243b,0xed191429,0xf51c1a2c,0xf126203c,0xffe9e2d8,0xff0c211e,0xff211b22,0xff211e18,0xff142535};
+    static final int[] SUPPORT={0xffc5d2d6,0xffd0d2d6,0xffddcec2,0xffbad6e8,0xffddd3ef,0xffc7c2d8,0xffcdc5e5,0xff605953,0xffb2cac3,0xffd7c6bf,0xffded8cb,0xffb3c7d8};
     final int id,accent,base,panel,muted,ink;
     final boolean dim,photo;
     Palette(int theme,int override,boolean dark,boolean customPhoto){
@@ -86,6 +86,7 @@ final class Palette {
     int radius(int requested){
         if(id==DUSK&&requested>=12)return Math.min(26,requested+4);
         if(requested<12)return requested;
+        if(id==WING)return Math.min(28,requested+6);
         if(id==THUNDER)return 6;
         if(id==SPORT)return Math.max(6,requested-10);
         if(id==HALO)return requested+4;

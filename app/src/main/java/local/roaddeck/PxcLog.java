@@ -80,8 +80,11 @@ final class PxcLog {
     synchronized void encoder(PxcWire.Profile profile){
         if(!ended)progress.encoder(profile);
     }
-    synchronized void sent(long now,int bytes,long cost,long updates){
-        if(!ended&&progress.sent(now,bytes,cost,updates))schedule();
+    synchronized void sent(long now,int bytes,long cost,long updates,PxcDiagnostics.Timing timing){
+        if(ended||!progress.sent(now,bytes,cost,updates,timing))return;
+        String interval=progress.interval();
+        if(!interval.isEmpty())progress.append(now-start,"[frame] "+interval);
+        schedule();
     }
     synchronized void beginRetry(){
         if(ended)return;

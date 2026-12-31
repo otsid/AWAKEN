@@ -248,12 +248,22 @@ final class Sound {
         if(row!=null)row.requestRectangleOnScreen(new android.graphics.Rect(0,0,row.getWidth(),row.getHeight()),true);
         return selected.equals(pkg);
     }
+    private View sourceList(){
+        if(!a.wingPage||a.screen!=2||!(panel.getParent() instanceof LinearLayout))return null;
+        View first=((LinearLayout)panel.getParent()).getChildAt(0);
+        return first==panel?null:first;
+    }
+    void wingSources(){
+        View list=sourceList();
+        if(list!=null)list.setVisibility(list.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);
+    }
     View full(){
         // onResume and changes to manual sources already refresh the catalogue.
         // Keep the source list and app icons across quick tab switches.
         refreshIfStale();
         String first=selected.isEmpty()?(current==null?"":current.getPackageName()):selected;
         if(musicPage!=null&&pagePalette==a.skins.colors&&first.equals(firstSource)){
+            musicPage.getChildAt(0).setVisibility(a.wingPage?View.GONE:View.VISIBLE);
             a.add(musicPage,panel,1.83f,0);
             markSource(current);
             return musicPage;
@@ -262,6 +272,7 @@ final class Sound {
         LinearLayout content=a.box(true,0,0),side=a.box(false,Main.PANEL,5);
         musicPage=content;firstSource=first;pagePalette=a.skins.colors;
         a.surface(side,Main.PANEL,0x29ffffff,22);
+        if(a.wingPage)side.setVisibility(View.GONE);
         a.add(content,side,1,0);a.add(content,panel,1.83f,0);
         LinearLayout heading=a.box(true,0,0);a.add(side,heading,0,40);
         TextView caption=a.label("播放来源",17,Main.WHITE);a.skins.font(caption,1);
@@ -693,7 +704,7 @@ final class Sound {
         if(coverVisible())return;
         face.finishCover();face.dropCover();art=null;
     }
-    private boolean coverVisible(){return face.isShown();}
+    private boolean coverVisible(){return face.isShown()||a.wingPage&&a.screen==0&&!a.wing.wide();}
     void detach(){lookup.close();face.finishCover();
         if(morph!=null)morph.finish();
         if(progressFade!=null)progressFade.finish();
@@ -733,6 +744,7 @@ final class Sound {
     }
     private void playPhase(float value){
         playing=value;shape.phase=value;shape.invalidateSelf();
+        if(a.wingPage)a.wing.music();
         if(a.thunderPage)a.thunder.invalidate();
         if(a.mistPage&&a.mist!=null)a.mist.mediaChanged();
     }
@@ -751,7 +763,7 @@ final class Sound {
         else morph.start(185,t->playPhase(DeckTiming.mix(from,to,t)),()->playPhase(to));
     }
     private boolean visiblePlayer(){
-        return face.isShown()||a.thunderPage||a.screen==0&&a.mistPage&&a.mist!=null&&a.mist.isShown();
+        return face.isShown()||a.screen==0&&a.wingPage&&!a.wing.wide()||a.thunderPage||a.screen==0&&a.mistPage&&a.mist!=null&&a.mist.isShown();
     }
     void mistIcon(android.graphics.Canvas c,int color){shape.drawGlyph(c,1387,565,34,color);}
     float trackPhase(){
@@ -760,8 +772,10 @@ final class Sound {
     }
     android.graphics.Bitmap mistCover(){return art;}
     void castPage(CastPage p,boolean full){
-        p.split=!full;
+        View list=sourceList();
+        p.split=!full||list!=null&&list.getVisibility()==View.VISIBLE;
         p.title=mistTitle();p.subtitle=mistArtist();p.image=mistCover();
+        if(a.wingPage&&full&&p.image==null)p.image=a.vinyl();
         p.progress=mistProgress();p.playing="暂停".equals(a.play.getContentDescription());
         face.castPage(p);
         if(!full)return;
@@ -883,5 +897,6 @@ final class Sound {
                 if(progressFade!=null)progressFade.stop();mistPosition=target/1000f;
             }
         }
+        if(a.wingPage)a.wing.music();
     }
 }

@@ -47,7 +47,18 @@ final class PlayerFace extends ViewGroup {
     private final SeekBar seek;
     private final LinearLayout links;
     private final Meter meter;
-    private final Rect[] bounds=new Rect[12];
+    private final Rect[] bounds=new Rect[13];
+    private final SeekBar volume;
+    private boolean wingMusic(){return mode==2&&a.skins.colors.id==Palette.WING&&!a.skins.colors.photo;}
+    private void updateVolume(){
+        if(!wingMusic()||volume.isPressed())return;
+        android.media.AudioManager audio=a.getSystemService(android.media.AudioManager.class);
+        if(audio==null)return;
+        int channel=android.media.AudioManager.STREAM_MUSIC;
+        volume.setEnabled(!audio.isVolumeFixed());
+        volume.setMax(audio.getStreamMaxVolume(channel));
+        volume.setProgress(audio.getStreamVolume(channel));
+    }
     private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
     private int shade,mode=-1;
     private int dp(int v){return a.dp(v);}
@@ -101,6 +112,18 @@ final class PlayerFace extends ViewGroup {
         PressFeedback.roundMedia(toggle,.5f);
         for(View v:new View[]{art,title,artist,origin})openMusic(v);
         for(View v:new View[]{art,title,artist,meter,origin,elapsed,total,seek,previous,toggle,next,links})addView(v);
+        volume=new SeekBar(a);volume.setRotation(-90);volume.setVisibility(GONE);
+        volume.setContentDescription("媒体音量");addView(volume);
+        volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar bar){}
+            public void onStopTrackingTouch(SeekBar bar){updateVolume();}
+            public void onProgressChanged(SeekBar bar,int value,boolean user){
+                if(!user||!wingMusic()||a.screen!=2||!a.visible)return;
+                android.media.AudioManager audio=a.getSystemService(android.media.AudioManager.class);
+                if(audio!=null)try{audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,value,0);}
+                catch(SecurityException denied){a.tell("请使用系统音量键");}
+            }
+        });
         seek.setPadding(dp(7),0,dp(7),0);
         seek.setSplitTrack(false);seek.setThumbOffset(dp(6));
         seek.setContentDescription("播放进度");
@@ -108,13 +131,16 @@ final class PlayerFace extends ViewGroup {
     }
     void style(){
         shade=a.skins.colors.accent;
-        setBackground(a.skins.surface(a.skins.colors.panel,Palette.alpha(shade,73),22,ThemeSurface.FEATURE));setClipToOutline(true);
+        boolean wing=a.skins.colors.id==Palette.WING&&!a.skins.colors.photo;
+        setBackground(wing?null:a.skins.surface(a.skins.colors.panel,Palette.alpha(shade,73),22,ThemeSurface.FEATURE));
+        setClipToOutline(!wing);
+        volume.setProgressTintList(android.content.res.ColorStateList.valueOf(shade));
         GradientDrawable thumb=new GradientDrawable();boolean bolt=a.skins.colors.id==Palette.THUNDER;
         thumb.setShape(bolt?GradientDrawable.RECTANGLE:GradientDrawable.OVAL);
         if(bolt)thumb.setCornerRadius(dp(2));
         thumb.setColor(shade);thumb.setSize(dp(bolt?6:12),dp(bolt?16:12));seek.setThumb(thumb);seek.setThumbOffset(dp(bolt?3:6));
         boolean mist=a.skins.colors.id==Palette.MIST;
-        int color=bolt?shade:mist?0xff211e1b:Main.WHITE;
+        int color=bolt||a.skins.colors.id==Palette.WING?shade:mist?0xff211e1b:Main.WHITE;
         previous.setImageDrawable(Studio.icon(11,color,dp(25)));
         next.setImageDrawable(Studio.icon(12,color,dp(25)));
         seek.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(mist?0x403c2c23:0x39ffffff));
@@ -126,7 +152,9 @@ final class PlayerFace extends ViewGroup {
         return String.format(Locale.ROOT,"%d:%02d",sec/60,sec%60);
     }
     void setStatus(String provider,boolean active,long position,long duration){
+        updateVolume();
         String source=TextUtils.isEmpty(provider)?"AWAKEN音乐":provider;
+        if(wingMusic())source="播放来源   ·   "+source+"   ⌄";
         if(!source.contentEquals(origin.getText()))origin.setText(source);
         meter.active(active);
         String start=stamp(duration>0&&position>=0?Math.min(duration,position):-1);
@@ -136,13 +164,18 @@ final class PlayerFace extends ViewGroup {
     }
     void mode(int screen){
         int value=screen==2?2:screen==1?1:0;
-        if(value==mode)return;
+        if(value==mode&&volume.getVisibility()==(wingMusic()?VISIBLE:GONE))return;
         mode=value;
         links.setVisibility(value==2?VISIBLE:GONE);
+        volume.setVisibility(wingMusic()?VISIBLE:GONE);
         for(View v:new View[]{art,title,artist,origin}){
             v.setClickable(value!=2);v.setFocusable(value!=2);
             v.setForeground(value==2?null:PressFeedback.newLayer());
         }
+        if(wingMusic()){
+            origin.setOnClickListener(v->a.sound.wingSources());origin.setFocusable(true);
+            origin.setForeground(PressFeedback.newLayer());updateVolume();
+        }else if(value!=2)openMusic(origin);
         requestLayout();invalidate();
     }
     private void slot(View view,int x,int y,int w,int h){
@@ -160,6 +193,7 @@ final class PlayerFace extends ViewGroup {
     @Override protected void onMeasure(int ws,int hs){
         int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);setMeasuredDimension(w,h);
         if(w<=0||h<=0)return;
+        if(wingMusic()){wingLayout(w,h);return;}
         boolean bar=doomHome();
         elapsed.setGravity((bar?Gravity.END:Gravity.START)|Gravity.CENTER_VERTICAL);
         total.setGravity((bar?Gravity.START:Gravity.END)|Gravity.CENTER_VERTICAL);
@@ -210,6 +244,29 @@ final class PlayerFace extends ViewGroup {
         slot(toggle,center-side/2,keyY,side,keyH);
         slot(next,center+delta-side/2,keyY,side,keyH);
         slot(links,inset-dp(4),h-actionH-dp(4),w-2*inset+dp(8),actionH);
+    }
+    private void wingLayout(int w,int h){
+        int side=Math.min(w*37/100,h*84/100),left=(w*41/100-side)/2;
+        int x=w*45/100,space=w*42/100,center=x+space/2;
+        slot(art,left,(h-side)/2,side,side);
+        slot(meter,x,0,0,0);
+        size(origin,13);size(title,Math.min(32,Math.max(18,Math.round(h*.15f/getResources().getDisplayMetrics().density))));
+        size(artist,15);
+        slot(origin,x,0,space,h*15/100);
+        slot(title,x,h*15/100,space,h*18/100);
+        slot(artist,x,h*33/100,space,h*11/100);
+        int key=Math.min(h*19/100,space/4);
+        slot(previous,center-space/4-key/2,h*46/100,key,key);
+        slot(toggle,center-key/2,h*46/100,key,key);
+        slot(next,center+space/4-key/2,h*46/100,key,key);
+        int stamp=Math.min(dp(44),space/5);
+        elapsed.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);total.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        slot(elapsed,x,h*65/100,stamp,h*15/100);
+        slot(seek,x+stamp,h*65/100,space-2*stamp,h*15/100);
+        slot(total,x+space-stamp,h*65/100,stamp,h*15/100);
+        slot(links,x-dp(4),h*81/100,space+dp(8),h*19/100);
+        int length=h*72/100,thickness=Math.min(dp(48),w/11);
+        slot(volume,w*94/100-length/2,(h-thickness)/2,length,thickness);
     }
     private void doomBar(int w,int h){
         int inset=Math.min(dp(8),h/7);
@@ -273,6 +330,14 @@ final class PlayerFace extends ViewGroup {
         int w=getWidth(),h=getHeight();
         if(w<2||h<2)return;
         ink.setStyle(Paint.Style.FILL);
+        if(wingMusic()){
+            ink.setShader(new RadialGradient(w*.20f,h*.5f,w*.37f,0x76a54a1a,0x00a54a1a,Shader.TileMode.CLAMP));
+            c.drawRect(0,0,w,h,ink);ink.setShader(null);
+            ink.setColor(0xff162d42);
+            float x=w*.94f,r=Math.min(w*.028f,h*.065f);
+            c.drawRoundRect(x-r,h*.1f,x+r,h*.9f,r,r,ink);
+            return;
+        }
         float radius=Math.max(1,Math.max(h,w*.76f));
         ink.setShader(new RadialGradient(w*.17f,h*.07f,radius,Palette.alpha(shade,40),Palette.alpha(shade,0),Shader.TileMode.CLAMP));
         c.drawRect(0,0,w,h,ink);ink.setShader(null);

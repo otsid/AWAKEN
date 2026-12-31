@@ -27,18 +27,42 @@ final class PxcSession implements Closeable {
     Profile profile(){return profile;}
     private Profile originalOffer;
     private volatile String encoder;
+    private volatile boolean compatibleFormat;
+    private boolean alternateTried;
     String encoder(){return encoder;}
+    boolean compatibleFormat(){return compatibleFormat;}
     synchronized boolean reduceStartup(Profile attempted){
-        if(closed||!negotiated()||!profile.same(attempted)||attempted.fps<=30)return false;
+        if(closed||!negotiated()||!profile.same(attempted)||!attempted.canReduce())return false;
         Profile fallback=attempted.standard();
         String name=CastStream.encoderFor(fallback);
         if(name==null)return false;
         encoder=name;profile=fallback;
-        log.step("[frame] 高帧率编码器启动失败，改用 "+fallback.label());
+        log.step("[frame] 编码器启动失败，改用 "+fallback.label());
+        return true;
+    }
+    // Only the local encoder changes. Keep this session's media reply, video
+    // socket, and any outstanding pull intact. Do not repeat failed settings
+    // when a later key-frame request starts a new AVC sequence.
+    synchronized boolean retryEncoder(Profile attempted){
+        if(closed||!negotiated()||encoder==null||!profile.same(attempted)||alternateTried)return false;
+        if(!compatibleFormat){
+            if(reduceStartup(attempted))return true;
+            // A missing strict match must not carry the high rate into both remaining attempts.
+            if(attempted.canReduce())profile=attempted.standard();
+            compatibleFormat=true;
+            log.step("[frame] 改用精简 H.264 配置 · "+profile.label());
+            return true;
+        }
+        alternateTried=true;
+        String other=CastStream.alternateEncoder(profile,encoder);
+        if(other==null||other.equals(encoder))return false;
+        encoder=other;
+        log.step("[frame] 尝试备用 H.264 编码器 · "+profile.label());
         return true;
     }
     boolean adaptive(){return androidMode;}
     boolean negotiated(){return mode==Mode.ANDROID||mode==Mode.ZEEHO;}
+    boolean preferFrames(){return output.priority;}
     boolean dynamic(){return auto&&mode.compatible;}
     private volatile String unit;
     private volatile boolean linkLost;
@@ -675,6 +699,7 @@ final class PxcSession implements Closeable {
                 switch(f.op){
                     case 0x10:
                         if(configured&&!androidMode)throw new IOException("duplicate configuration");
+                        boolean repeated=false;
                         try{
                             if(androidMode){
                                 Profile offer=mode==Mode.ZEEHO?zeehoMedia(f.data,proof):
@@ -686,13 +711,14 @@ final class PxcSession implements Closeable {
                                         (advertised==0?" · 未指定帧率":" · "+advertised+" fps"));
                                     offer=output.limit(offer,advertised);
                                     // A repeated offer must not undo a local encoder fallback.
-                                    if(originalOffer!=null&&offer.same(originalOffer))offer=profile;
+                                    if(originalOffer!=null&&offer.same(originalOffer)){offer=profile;repeated=true;}
                                     else originalOffer=offer;
                                 }
                                 if(started.getCount()==0&&!offer.same(profile)){
                                     fail("[media] 车机在投屏中更改了媒体参数，请重新连接");return;
                                 }
                                 if(negotiated()&&(!offer.same(profile)||encoder==null)){
+                                    compatibleFormat=false;alternateTried=false;
                                     encoder=CastStream.encoderFor(offer);
                                     if(encoder==null&&offer.canReduce()&&started.getCount()!=0){
                                         offer=offer.standard();
@@ -712,7 +738,7 @@ final class PxcSession implements Closeable {
                                 "format".equals(e.getMessage())?"[media] 车机媒体配置格式不兼容":"[media] 车机媒体会话回显不匹配");
                             throw e;
                         }
-                        log.media(profile);
+                        if(!repeated)log.media(profile);
                         if(!configured){
                             log.step("[media] 媒体配置通过 · "+profile.label());
                             if(output.full&&(profile.width!=CastSize.WIDTH||profile.height!=CastSize.HEIGHT))
@@ -838,7 +864,8 @@ final class PxcSession implements Closeable {
             return keys.sample(System.nanoTime()/1000000L);
         }
     }
-    boolean send(byte[] packet)throws IOException{
+    boolean send(byte[] packet)throws IOException{return send(packet,packet.length);}
+    boolean send(byte[] packet,int length)throws IOException{
         for(;;){
             awaitMedia();
             synchronized(videoWrites){
@@ -848,7 +875,7 @@ final class PxcSession implements Closeable {
                     // Re-encode the outstanding pull instead of delivering an old inter-frame.
                     if(encodingEpoch!=mediaEpoch)return false;
                 }
-                try{video(frames,packet,prefixPending);}
+                try{video(frames,packet,length,prefixPending);}
                 catch(IOException failure){checkVideo();throw failure;}
                 synchronized(this){
                     checkVideo();

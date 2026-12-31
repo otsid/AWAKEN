@@ -42,8 +42,8 @@ final class DeckGesture {
         if(!allowed()||e.getPointerCount()!=1)return;
         x=e.getX();y=e.getY();page=a.screen;
         vertical=a.mistPage;rail=false;
-        for(int i=0;i<5;i++){
-            if(!inside(a.navItem(i),x,y))continue;
+        for(int i=0;i<(a.wingPage?6:5);i++){
+            if(!inside(a.wingPage?a.wing.focus(i):a.navItem(i),x,y))continue;
             rail=true;
             step=vertical?hit.height():hit.width();
             if(step<=0)return;
@@ -91,8 +91,9 @@ final class DeckGesture {
         if(rail){
             float across=vertical?e.getX():e.getY();
             if(across<minCross||across>maxCross){cancel();return true;}
-            raw=DeckTiming.clampTab(((alongY?e.getY():e.getX())-origin)/step);
-            a.motion.drag(raw);
+            float input=((alongY?e.getY():e.getX())-origin)/step;
+            raw=a.wingPage?Math.max(0,Math.min(5,input)):DeckTiming.clampTab(input);
+            if(a.wingPage)a.wing.slide(raw);else a.motion.drag(raw);
         }else{
             float t=DeckTiming.unit(dx/sheet.getWidth());
             sheet.setTranslationX(sheet.getWidth()*t*.78f);
@@ -102,6 +103,12 @@ final class DeckGesture {
             velocity.computeCurrentVelocity(1000);
             float speed=alongY?velocity.getYVelocity():velocity.getXVelocity();
             if(rail){
+                if(a.wingPage){
+                    int destination=LightwingMotion.page(Math.round(raw));
+                    a.wing.resetSlide();release();
+                    if(destination!=page)a.go(destination);
+                    return true;
+                }
                 int index=DeckTiming.snap(raw,speed/step);
                 release();
                 if(DeckTiming.pageAt(index)==page)a.motion.settle();
@@ -120,7 +127,8 @@ final class DeckGesture {
     void cancel(){
         if(dragging){
             discard=true;
-            if(rail)a.motion.settle();
+            if(rail&&a.wingPage)a.wing.resetSlide();
+            else if(rail)a.motion.settle();
             else if(sheet!=null){
                 if(PressFeedback.enabled(sheet))sheet.animate().translationX(0).alpha(1).scaleX(1).scaleY(1)
                     .setDuration(a.motion.ms(235)).setInterpolator(PressFeedback.SPRING).start();

@@ -40,6 +40,8 @@ final class RoadMap {
     View castSurface(){return null;}
     void castPage(CastPage data){}
     String castPreview(CastMenu.Command action){return "请在手机地图中操作";}
+    void dashboard(boolean on){}
+    void dashboardCenter(){}
     boolean castCamera(int action){return false;}
     boolean leaveCastOverview(){return false;}
     void forgetCastOverview(){}

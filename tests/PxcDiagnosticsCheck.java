@@ -53,13 +53,38 @@ public final class PxcDiagnosticsCheck {
         for(int i=1;i<=150;i++)d.sent(1825000+i*1000L/30,1000,7,100149);
         assert d.report("","").contains("上次出帧")&&d.report("","").contains("30.0 fps · 3.00 Mbps");
         assert !d.report("","").contains("0.24 Mbps");
-        assert d.notice().contains("暂停更新")&&d.report("","").contains("五键已暂停");
+        assert d.interval().isEmpty()&&d.notice().contains("暂停更新")&&d.report("","").contains("五键已暂停");
         d.pause(false);
         assert !d.notice().contains("暂停");
         d.begin();
         String failed=d.report("","协商超时");
         assert failed.contains("上次出帧")&&failed.contains("30.0 fps · 3.00 Mbps");
         assert failed.contains("协商超时")&&!failed.contains("协商  1024");
+    }
+    static void lastWindow(){
+        for(int end=0;end<4;end++){
+            PxcDiagnostics d=new PxcDiagnostics();
+            d.encoder(new PxcWire.Profile(600,60,6000000));
+            Timing t=new Timing();t.limit=60;
+            for(int i=0;i<=300;i++)d.sent(4000+1000L*i/60,2000,10,i,t);
+            assert d.notice().contains("60.0 fps")&&d.interval().contains("60.0 fps");
+            t.limit=30;t.submitted=t.encoded=t.finished=19000000;
+            int count=end==3?29:60;
+            for(int i=1;i<=count;i++)d.sent(9000+1000L*i/30,1000,24,300+i/2,t);
+            if(end==1)d.begin();
+            else if(end==2)d.mark(Event.REPLACED);
+            else d.finish();
+            String report=d.report("","");
+            if(end==3){
+                assert report.contains("手机发送  60.0 fps")&&report.contains("当前上限 60 fps");
+                continue;
+            }
+            assert report.contains("手机发送  30.0 fps")&&report.contains("平均处理 24 ms");
+            assert report.contains("当前上限 30 fps")&&report.contains("采集绘制 19.0");
+            assert report.contains("车联画面更新  15.0 fps");
+            if(end==0)assert d.notice().contains("30.0 fps");
+            else assert report.contains("上次出帧")&&!d.notice().contains("Mbps");
+        }
     }
     static void shortRide(){
         PxcDiagnostics d=new PxcDiagnostics();
@@ -81,7 +106,22 @@ public final class PxcDiagnosticsCheck {
         assert keys.receipt().contains("SET短按")&&!keys.receipt().contains("0x");
     }
     public static void main(String[] args)throws Exception{
-        longRide(30);longRide(60);shortRide();
+        longRide(30);longRide(60);shortRide();lastWindow();
+        PxcDiagnostics timed=new PxcDiagnostics();
+        timed.encoder(new PxcWire.Profile(600,60,6000000));
+        Timing t=new Timing();
+        t.limit=60;t.beforePull=0;t.pulled=3000000;t.started=5000000;
+        t.submitted=9500000;t.encoded=15000000;t.finished=16000000;
+        for(int i=0;i<=300;i++)timed.sent(1000L*i/60,2000,11,-1,t);
+        String measured=timed.report("","");
+        assert measured.contains("当前上限 60 fps")&&measured.contains("等待拉帧 3.0 · 节流 2.0");
+        assert measured.contains("采集绘制 4.5 · 编码等待 5.5 · 发送 1.0");
+        t.limit=45;t.pulled=1000000;
+        for(int i=1;i<=225;i++)timed.sent(5000+1000L*i/45,2000,11,-1,t);
+        assert timed.report("","").contains("当前上限 45 fps")&&timed.report("","").contains("等待拉帧 1.0");
+        timed.begin();assert timed.report("","").contains("上次出帧");
+        timed.encoder(PxcWire.Profile.DEFAULT);timed.sent(11100,1,1,-1,t);
+        assert !timed.report("","").contains("当前上限");
         InetAddress peer=InetAddress.getByName("192.168.49.1"),other=InetAddress.getByName("192.168.49.2");
         Lookup discovery=new Lookup();
         fallback(discovery.result(),"未收到");

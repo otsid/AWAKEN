@@ -19,6 +19,8 @@ final class CastStream extends Thread {
     private volatile PxcSession pxc;
     private AwakenLink.Request link;
     private PxcWire.Profile linkProfile;
+    private boolean usb60;
+    private boolean rateHintRejected;
     boolean link(){return link!=null;}
     boolean trial(){return pxc!=null;}
     String castStats(){return pxc==null?"":pxc.log.notice();}
@@ -52,7 +54,6 @@ final class CastStream extends Thread {
         try{session.open(()->progress=SystemClock.elapsedRealtime());}
         finally{progress=SystemClock.elapsedRealtime();openingSession=false;}
     }
-    private static final int LIMIT=2*1024*1024;
 
     CastStream(Listener listener,int[] mapping){
         super("RoadDeck-Cast");
@@ -129,7 +130,9 @@ final class CastStream extends Thread {
                 return;
             }
             if(wireless){out.writeInt(0x4f4b5731);out.flush();}
-            if(in.readInt()!=(desktop==null?0x52444331:0x52444333)){
+            int hello=in.readInt();
+            usb60=!wireless&&desktop!=null&&hello==0x52444336; // Opt-in USB benchmark, RDC3 stays at 30.
+            if(!usb60&&hello!=(desktop==null?0x52444331:0x52444333)){
                 result=desktop==null?"请启动五键模拟接收端":"请启动新版桌面投屏接收端";
                 return;
             }
@@ -137,7 +140,8 @@ final class CastStream extends Thread {
                 out.writeShort(CastSize.WIDTH);out.writeShort(CastSize.HEIGHT);out.flush();
             }
             encode(in,out);
-        }catch(CarPlusInput.Failure e){result=e.getMessage();}
+        }catch(EncoderUnavailable e){result="手机 H.264 编码器启动失败，请关闭其他录屏或投屏后重试";}
+        catch(CarPlusInput.Failure e){result=e.getMessage();}
         catch(ConnectException e){result=pxc!=null?pxc.status():"未连接，请先启动电脑接收端";}
         catch(SocketTimeoutException e){result=link!=null?"AWAKEN Link 接收端超时":pxc!=null?"车机拉帧超时":"连接超时，请重启电脑接收端";}
         catch(IOException e){result=mirror!=null&&"mirror timeout".equals(e.getMessage())?
@@ -202,10 +206,12 @@ final class CastStream extends Thread {
     }
     private boolean pendingPull;
     private void encode(DataInputStream in,DataOutputStream out)throws IOException{
-        PxcWire.Profile profile=link!=null?linkProfile:pxc==null?PxcWire.Profile.DEFAULT:pxc.profile();
+        PxcWire.Profile profile=usb60?new PxcWire.Profile(600,60,6291456):
+            link!=null?linkProfile:pxc==null?PxcWire.Profile.DEFAULT:pxc.profile();
         while(!closed){
             try{encode(in,out,profile);return;}
-            catch(ReducedEncoder retry){profile=pxc.profile();}
+            catch(RetryWithoutHint retry){rateHintRejected=true;}
+            catch(RetryEncoder retry){profile=pxc.profile();}
             catch(RestartEncoder reset){
                 // The 114 request is still outstanding. Do not read another one or replay keys.
                 if(carPlus!=null)carPlus.resetKeys(true);
@@ -224,19 +230,52 @@ final class CastStream extends Thread {
         }
     }
     private static final class RestartEncoder extends IOException {}
-    private static final class ReducedEncoder extends IOException {}
+    private static final class RetryEncoder extends IOException {}
+    private static final class RetryWithoutHint extends IOException {}
+    private static final class EncoderUnavailable extends RuntimeException {}
     static String encoderFor(PxcWire.Profile profile){
         try{
             return new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
-                .findEncoderForFormat(formatFor(profile));
+                .findEncoderForFormat(formatFor(profile,false));
         }catch(RuntimeException unavailable){return null;}
     }
-    private static MediaFormat formatFor(PxcWire.Profile profile){
+    static String alternateEncoder(PxcWire.Profile profile,String failed){
+        MediaFormat format=formatFor(profile,true);
+        try{
+            android.media.MediaCodecList list=new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS);
+            MediaCodecInfo[] codecs=list.getCodecInfos();
+            // findEncoderForFormat may have returned an alias of the same component.
+            String failedComponent=failed;
+            if(android.os.Build.VERSION.SDK_INT>=29){
+                for(MediaCodecInfo info:codecs)if(failed.equals(info.getName())){
+                    failedComponent=info.getCanonicalName();
+                    break;
+                }
+            }
+            for(MediaCodecInfo info:codecs){
+                if(!info.isEncoder()||failed.equals(info.getName()))continue;
+                try{
+                    if(android.os.Build.VERSION.SDK_INT>=29&&
+                        (info.isAlias()||failedComponent.equals(info.getCanonicalName())))continue;
+                    MediaCodecInfo.CodecCapabilities caps=info.getCapabilitiesForType("video/avc");
+                    // isFormatSupported does not guarantee support for createInputSurface().
+                    if(!caps.isFormatSupported(format))continue;
+                    for(int color:caps.colorFormats)
+                        if(color==MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)return info.getName();
+                }catch(RuntimeException unsupported){/* Not an AVC surface encoder. */}
+            }
+        }catch(RuntimeException unavailable){return null;}
+        return null;
+    }
+    private static MediaFormat formatFor(PxcWire.Profile profile,boolean compatible){
         MediaFormat format=MediaFormat.createVideoFormat("video/avc",profile.width,profile.height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE,profile.bitrate);
         format.setInteger(MediaFormat.KEY_FRAME_RATE,profile.fps);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
+        // Some vendor components advertise support but reject optional keys
+        // during configure(). Retain AVC surface input and one frame per pull.
+        if(compatible)return format;
         format.setInteger(MediaFormat.KEY_PRIORITY,0);
         if(android.os.Build.VERSION.SDK_INT>=29)
             format.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
@@ -244,24 +283,49 @@ final class CastStream extends Thread {
         return format;
     }
     private void encode(DataInputStream in,DataOutputStream out,PxcWire.Profile profile)throws IOException{
+        if(desktop!=null)desktop.fastDesktop(usb60||pxc!=null&&profile.fps>30);
         if(desktop!=null&&pxc!=null){
             int panel=CastSize.panelHeight(profile.width,profile.height,pxc.fullOutput());
             desktop.panelHeight(panel);
             if(panel!=CastSize.HEIGHT)pxc.log.step("[frame] 桌面自适应布局 · 1024×"+panel);
         }
-        MediaFormat format=formatFor(profile);
+        boolean negotiated=pxc!=null&&pxc.negotiated();
+        boolean compatible=negotiated&&pxc.compatibleFormat();
+        MediaFormat format=formatFor(profile,compatible);
+        int rate=rateHintRejected?0:CastQuality.encoderRate(profile.fps,desktop!=null,compatible);
+        if(rate>0)format.setInteger(MediaFormat.KEY_OPERATING_RATE,rate);
         MediaCodec codec=null;
         Surface input=null;
         try{
+            String stage="创建";
             try{
                 codec=link!=null?MediaCodec.createByCodecName(encoderFor(profile)):
-                    pxc!=null&&pxc.negotiated()?MediaCodec.createByCodecName(pxc.encoder()):
+                    negotiated?MediaCodec.createByCodecName(pxc.encoder()):
                     MediaCodec.createEncoderByType("video/avc");
+                stage="配置";
                 codec.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);
+                stage="创建输入 Surface";
                 input=codec.createInputSurface();
+                stage="启动";
                 codec.start();
             }catch(IOException|IllegalStateException|IllegalArgumentException failed){
-                if(!closed&&pxc!=null&&pxc.reduceStartup(profile))throw new ReducedEncoder();
+                // No pull or key has been consumed. Drop only the optional hint before
+                // asking the session to reduce the negotiated encoder settings.
+                if(!closed&&rate>0&&codec!=null){
+                    if(pxc!=null)pxc.log.step("[frame] 编码器启动未完成，保留帧率并移除性能提示重试");
+                    throw new RetryWithoutHint();
+                }
+                if(!closed&&negotiated){
+                    String detail=failed.getClass().getSimpleName();
+                    if(failed instanceof MediaCodec.CodecException){
+                        MediaCodec.CodecException error=(MediaCodec.CodecException)failed;
+                        detail+=" · 错误码 "+error.getErrorCode()+(error.isTransient()?" · 暂时不可用":"")+
+                            (error.isRecoverable()?" · 可恢复":"");
+                    }
+                    pxc.log.step("[frame] H.264 "+stage+"失败 · "+pxc.encoder()+" · "+profile.label()+" · "+detail);
+                    if(pxc.retryEncoder(profile))throw new RetryEncoder();
+                    throw new EncoderUnavailable();
+                }
                 throw failed;
             }
             if(carPlus!=null)carPlus.attach(input,profile);
@@ -277,28 +341,34 @@ final class CastStream extends Thread {
                 pxc.log.step("H.264 编码器已启动："+codec.getName());
             }
             MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
-            byte[] chunk=new byte[16384];
-            ByteArrayOutputStream packet=new ByteArrayOutputStream(65536);
+            PxcWire.AccessUnit packet=new PxcWire.AccessUnit();
             long begin=SystemClock.elapsedRealtime(),last=begin;
             int sent=0,count=-1;
             long nextCapture=0,lastReport=begin;
-            boolean paced=link!=null||pxc!=null&&pxc.adaptive();
-            CastQuality quality=new CastQuality(profile.fps,profile.bitrate,begin);
+            boolean paced=usb60||link!=null||pxc!=null&&pxc.adaptive();
+            boolean priority=pxc!=null&&pxc.preferFrames();
+            CastQuality quality=new CastQuality(profile.fps,profile.bitrate,begin,priority);
+            PxcDiagnostics.Timing timing=new PxcDiagnostics.Timing();
             boolean dynamic=paced&&pxc!=null&&pxc.dynamic(),changeRate=true;
-            int samples=0;
-            long totalWork=0;
             Ae5Keys inputKeys=new Ae5Keys();
             while(!closed){
+                timing.beforePull=System.nanoTime();
                 int code=pendingPull?-1:pxc!=null?pxc.next():link!=null?AwakenLink.key(in):inputKeys.read(in,desktop!=null);
                 if(code<0&&!pendingPull)return;
                 pendingPull=pxc!=null;
                 if(pxc!=null&&pxc.restartEncoder())throw new RestartEncoder();
+                timing.pulled=System.nanoTime();
+                timing.limit=quality.fps();
                 if(paced){
-                    long wait=nextCapture-System.nanoTime();
+                    long wait=nextCapture-timing.pulled;
                     if(wait>0)try{java.util.concurrent.TimeUnit.NANOSECONDS.sleep(wait);}
                     catch(InterruptedException e){Thread.currentThread().interrupt();return;}
-                    nextCapture=System.nanoTime()+1000000000L/quality.fps();
+                    // Compensate for timer rounding, never catch up a backlog of late pulls.
+                    long actual=System.nanoTime();
+                    long start=wait<=0?actual:Math.max(actual-1000000L,nextCapture);
+                    nextCapture=start+1000000000L/timing.limit;
                 }
+                timing.started=System.nanoTime();
                 long now=SystemClock.elapsedRealtime();
                 if(carPlus!=null)carPlus.key(pxc.deliverKey(code),pxc.keyTime());
                 if(keys!=null)keys.sample(code,now);
@@ -309,12 +379,13 @@ final class CastStream extends Thread {
                 long frameDeadline=Long.MAX_VALUE;
                 while(!closed){
                     if(!submitted){
+                        boolean captured=true;
                         if(desktop!=null){
-                            boolean captured=desktop.copy(code);
+                            captured=desktop.copy(code);
                             long captureAt=SystemClock.elapsedRealtime();
                             if(!captured&&!closed&&pxc!=null&&captureAt-lastCaptureWarn>3000){
                                 lastCaptureWarn=captureAt;
-                                pxc.log.step("画面抓取暂时未完成，沿用上一帧");
+                                pxc.log.step("画面抓取未完成，本帧留黑，等待恢复");
                             }
                         }
                         if(closed)return;
@@ -328,31 +399,38 @@ final class CastStream extends Thread {
                                 if(pattern!=null){
                                     c.scale(profile.width/(float)CastSize.WIDTH,1);
                                     pattern.draw(c,profile);
-                                }else if(desktop!=null)drawDesktop(c,profile);
+                                }else if(!captured)c.drawColor(android.graphics.Color.BLACK);
+                                else if(desktop!=null)drawDesktop(c,profile);
                                 else frame.draw(c,keys,SystemClock.elapsedRealtime()-begin);
                             }
                             finally{input.unlockCanvasAndPost(c);}
                         }
+                        timing.submitted=System.nanoTime();
                         submitted=true;
                         frameDeadline=SystemClock.elapsedRealtime()+3000;
                     }
-                    if(drain(codec,info,chunk,packet))break;
+                    if(drain(codec,info,packet))break;
                     if(SystemClock.elapsedRealtime()>frameDeadline)
                         throw new IllegalStateException("encoder output timeout");
                 }
                 if(closed)return;
                 if(pxc!=null){
-                    byte[] data=packet.toByteArray();
-                    if(sent==0&&pxc.negotiated()&&!PxcWire.randomAccess(data)){
+                    timing.encoded=System.nanoTime();
+                    // First access-unit validation uses exact-length data, including on restart.
+                    boolean first=sent==0&&pxc.negotiated();
+                    byte[] data=first?packet.toByteArray():packet.storage();
+                    if(first&&!PxcWire.randomAccess(data)){
                         try{data=PxcWire.firstAccessUnit(data,codecConfig(codec.getOutputFormat()));}
                         catch(IOException missing){
                             pxc.log.step("[video] 首帧缺少 SPS、PPS 或 IDR，未发送");throw missing;
                         }
                     }
-                    if(!pxc.send(data)){
+                    int length=first?data.length:packet.size();
+                    if(!pxc.send(data,length)){
                         pxc.restartEncoder();
                         throw new RestartEncoder();
                     }
+                    timing.finished=System.nanoTime();
                     pendingPull=false;
                     progress=SystemClock.elapsedRealtime();
                     if(pattern!=null){
@@ -363,24 +441,19 @@ final class CastStream extends Thread {
                         }
                     }
                     long cost=progress-now;
-                    pxc.log.sent(progress,data.length,cost,carPlus==null?-1:carPlus.updates());
+                    pxc.log.sent(progress,length,cost,carPlus==null?-1:carPlus.updates(),timing);
                     if(dynamic&&quality.sample(progress,cost)){
                         if(changeRate)try{
                             android.os.Bundle params=new android.os.Bundle();
                             params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE,quality.bitrate());
                             codec.setParameters(params);
                         }catch(RuntimeException unsupported){changeRate=false;}
-                        pxc.log.step("自适应上限 "+quality.fps()+" fps"+(changeRate?" · "+quality.bitrate()/1000+" kbps":" · 固定码率"));
-                    }
-                    samples++;totalWork+=cost;
-                    if(progress-last>=10000){
-                        pxc.log.step("[frame] 实际 "+(1000L*samples/(progress-last))+" fps · 采集编码发送平均 "+totalWork/samples+" ms");
-                        samples=0;totalWork=0;last=progress;
+                        pxc.log.step((priority?"帧率优先 · 上限 ":"自适应上限 ")+quality.fps()+" fps"+(changeRate?" · "+quality.bitrate()/1000+" kbps":" · 固定码率"));
                     }
                     if(++sent==1&&pattern==null){
                         listener.update(this,"已发送首帧，请查看车机画面",false);
                     }else if(sent==30){
-                        pxc.log.step("[frame] 已发送 30 帧");
+                        pxc.log.step("[frame] 累计发送 30 帧");
                     }else if(sent%300==0){
                         pxc.log.step("[frame] 已发送 "+sent+" 帧，最近视频包 "+packet.size()+" 字节");
                     }
@@ -436,20 +509,14 @@ final class CastStream extends Thread {
             desktop.draw(c);
         }finally{c.restoreToCount(save);}
     }
-    private boolean drain(MediaCodec codec,MediaCodec.BufferInfo info,byte[] chunk,ByteArrayOutputStream packet){
+    private boolean drain(MediaCodec codec,MediaCodec.BufferInfo info,PxcWire.AccessUnit packet){
         while(!closed){
             int index=codec.dequeueOutputBuffer(info,40000);
             if(index==MediaCodec.INFO_TRY_AGAIN_LATER)return false;
             if(index<0)continue;
             try{
                 if(info.size==0)continue;
-                if(info.size>LIMIT-packet.size())throw new IllegalStateException("frame size");
-                ByteBuffer buffer=codec.getOutputBuffer(index);
-                buffer.position(info.offset);buffer.limit(info.offset+info.size);
-                while(buffer.hasRemaining()){
-                    int n=Math.min(chunk.length,buffer.remaining());
-                    buffer.get(chunk,0,n);packet.write(chunk,0,n);
-                }
+                packet.append(codec.getOutputBuffer(index),info.offset,info.size);
                 if((info.flags&(MediaCodec.BUFFER_FLAG_CODEC_CONFIG|MediaCodec.BUFFER_FLAG_PARTIAL_FRAME))==0)return true;
             }finally{codec.releaseOutputBuffer(index,false);}
         }

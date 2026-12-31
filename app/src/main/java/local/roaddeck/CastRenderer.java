@@ -10,6 +10,7 @@ import static local.roaddeck.CastPage.*;
 
 /** Native panel pixels. All drawing (including app icons) finishes on the UI thread. */
 final class CastRenderer {
+    interface Shell {void castHome(Canvas canvas,Bitmap map);}
     private final TextPaint pen=new TextPaint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
     private final Paint filter=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final RectF dst=new RectF();
@@ -31,16 +32,27 @@ final class CastRenderer {
     private Bitmap landscape;
 
     void draw(Canvas canvas,CastLayout layout,CastPage data,Palette palette,Bitmap surface){
+        draw(canvas,layout,data,palette,surface,null);
+    }
+    void draw(Canvas canvas,CastLayout layout,CastPage data,Palette palette,Bitmap surface,Shell wing){
         c=canvas;p=data;theme=palette;map=surface;
         w=layout.w;h=layout.h;fg=theme.tint(0xfffffaf1);muted=theme.muted;accent=theme.settingsAccent();
         paper=theme.id==Palette.MIST?0xfffffcf7:Palette.alpha(theme.panel,255);
         wash=Palette.mix(paper,accent,.12f);
         int save=c.save();
         try{
-            c.drawColor(theme.base);
-            c.clipRect(0,0,WIDTH,layout.bottom);
-            if(!layout.fullscreen)shell(layout);
-            c.translate(layout.x,layout.y);
+            if(wing!=null&&!layout.fullscreen){
+                wing.castHome(c,null);
+                boolean mapPanel=p.kind==Kind.MAP;
+                int x=mapPanel?432:32,y=LightwingMotion.y(mapPanel?72:76,layout.height);
+                w=(mapPanel?998:992)-x;h=LightwingMotion.y(mapPanel?506:508,layout.height)-y;
+                c.translate(x,y);
+            }else{
+                c.drawColor(theme.base);
+                c.clipRect(0,0,WIDTH,layout.bottom);
+                if(!layout.fullscreen)shell(layout);
+                c.translate(layout.x,layout.y);
+            }
             c.clipRect(0,0,w,h);
             switch(p.kind){
                 case NAV:navigation();break;
@@ -237,6 +249,19 @@ final class CastRenderer {
         }
     }
     private void music(){
+        if(theme.id==Palette.WING&&!theme.photo&&!p.split){
+            float size=Math.min(w*.36f,h*.82f),x=w*.64f;
+            int y=h/2;
+            if(!picture(p.image,w*.208f-size/2,y-size/2,size,size,24)){
+                box(w*.208f-size/2,y-size/2,size,size,wash);symbol(2,w*.208f,y,size*.4f,accent);
+            }
+            word(p.provider,x,h*.084f,18,w*.43f,accent,false);
+            word(p.title,x,h*.23f,35,w*.46f,fg,true);word(p.subtitle,x,h*.37f,20,w*.44f,muted,false);
+            controls(x,h*.55f,Math.min(74,h*.18f));
+            box(x-146,h*.73f,292,6,wash);box(x-146,h*.73f,292*LightwingMotion.clamp(p.progress),6,accent);
+            word(p.elapsed,x-186,h*.73f,16,75,muted,false);word(p.duration,x+186,h*.73f,16,75,muted,false);
+            row(p.actions,(int)x-211,h-50,422,47);return;
+        }
         int side=w*30/100;
         String count=p.items.size>(h-50)/52?"  "+(p.index+1)+" / "+p.items.size:"";
         word("播放来源"+count,side*.3f,23,21,side*.56f,fg,true);
@@ -247,7 +272,15 @@ final class CastRenderer {
         row(p.actions,x,h-49,w-x,49);
     }
     private void apps(){
-        row(p.tabs,0,0,w-182,48);
+        if(theme.id==Palette.WING&&!theme.photo){
+            word("应用",55,24,27,99,fg,true);
+            for(int i=0;i<p.tabs.size;i++){
+                Cell tab=p.tabs.get(i);
+                float x=240+155*i;
+                if(tab.selected)box(x-68,5,136,38,wash);
+                word(tab.text,x,24,18,132,tab.selected?accent:muted,tab.selected);
+            }
+        }else row(p.tabs,0,0,w-182,48);
         if(!p.title.isEmpty())word("‹    "+p.title+"    ›",w-88,24,21,166,fg,true);
         if(p.items.size==0)word(p.status,w/2f,h*.54f,22,w-30,muted,false);
         for(int i=0;i<p.items.size;i++){
@@ -255,7 +288,10 @@ final class CastRenderer {
             int x=offset(col,w,p.columns,10),y=60+offset(r,h-60,p.rows,10);
             int width=extent(col,w,p.columns,10),height=extent(r,h-60,p.rows,10);
             float cx=x+width*.5f,cy=y+height*.39f,size=Math.min(72,height*.54f);
-            box(x,y,width,height,paper);
+            if(theme.id==Palette.WING&&!theme.photo){
+                box(cx-size*.55f,cy-size*.55f,size*1.1f,size*1.1f,wash);
+                size*=.86f;
+            }else box(x,y,width,height,paper);
             Cell cell=p.items.get(i);
             if(!icon(cell.icon,cx,cy,size))symbol(4,cx,cy,size*.8f,accent);
             word(cell.text,cx,y+height*.815f,Math.min(19,height*.22f),width-12,fg,true);
@@ -277,9 +313,35 @@ final class CastRenderer {
         }
     }
     private void settings(){
-        int side=178,space=w-side-12,n=p.items.size;
-        for(int i=0;i<p.tabs.size;i++)row(p.tabs,i,1,0,offset(i,h,p.tabs.size,9),side,extent(i,h,p.tabs.size,9));
+        boolean wing=theme.id==Palette.WING&&!theme.photo;
+        int side=wing?228:178,space=w-side-12,n=p.items.size;
+        if(wing){
+            word("设置",54,23,26,94,fg,true);
+            pen.setColor(wash);c.drawRect(side,7,side+1,h-7,pen);
+            for(int i=0;i<p.tabs.size;i++){
+                Cell tab=p.tabs.get(i);
+                float slot=(h-54f)/p.tabs.size,cy=54+slot*(i+.5f);
+                int color=tab.selected?accent:muted;
+                if(tab.selected){
+                    box(5,cy-slot*.39f,side-25,slot*.78f,wash);
+                    box(5,cy-slot*.2f,3,slot*.4f,accent);
+                }
+                symbol(i==0?0:i==1?1:i==2?5:4,39,cy,23,color);
+                word(tab.text,122,cy,19,125,color,tab.selected);
+            }
+        }else for(int i=0;i<p.tabs.size;i++)row(p.tabs,i,1,0,offset(i,h,p.tabs.size,9),side,extent(i,h,p.tabs.size,9));
         boolean desktop=p.index==0;
+        if(desktop&&wing){
+            word(Palette.NAMES[Palette.WING],side+118,23,25,209,fg,true);
+            for(int i=0;i<n;i++){
+                float slot=(h-48f)/n,cy=48+slot*(i+.5f);
+                Cell item=p.items.get(i);
+                word(item.text,side+128,cy,19,212,fg,false);
+                word(item.value,w-152,cy,18,285,accent,false);
+                pen.setColor(wash);c.drawRect(side+30,cy+slot/2-1,w-24,cy+slot/2,pen);
+            }
+            return;
+        }
         int bands=desktop?3:rows(n,2);
         for(int i=0;i<n;i++){
             boolean full=desktop?i<2:i==n-1&&n%2==1;

@@ -17,6 +17,10 @@ Required Notice: Copyright 2026 wintsa
 | [ninebot-recon](https://github.com/kxn/ninebot-recon) · Copyright (c) 2026 kxn | 九号业务报文的 Java 移植 | [MIT](app/src/main/assets/licenses/LICENSE.kxn) |
 | [Oxanium](https://github.com/sevmeyer/oxanium) · Copyright 2019 The Oxanium Project Authors | 仪表字体 | [SIL Open Font License 1.1](app/src/main/assets/dials/mist/OFL.txt) |
 
-开发 APK 的 `assets/licenses/` 包含项目、ESP32 和九号 的许可文本。字体许可位于 `assets/dials/mist/OFL.txt`。仅用于运行本机测试的 Android JSON 不打包进应用。
+开发 APK 的 `assets/licenses/` 包含项目、ESP32 和九号的许可文本。字体许可位于 `assets/dials/mist/OFL.txt`。仅用于运行本机测试的 Android JSON 不打包进应用。
+
+## 主题设计参考
+
+「SU7 座舱」的视觉与动效参考 zeewho-labs 的 HyperMI 1.5.2。开发源码使用 Android 原生绘图，不含参考包的脚本或图片。
 
 更多协议资料来源见 [协议移植与致谢](README.md#协议移植与致谢)。

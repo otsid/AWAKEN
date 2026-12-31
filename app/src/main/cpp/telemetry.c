@@ -134,8 +134,14 @@ static bool decode(int id, const uint8_t *data, size_t len, int *v) {
         if (c.current_valid) v[CENTI_A] = c.current_centi_a;
         if (c.controller_temp_valid) v[TEMP] = c.controller_temp_c;
         if (c.rpm_valid) v[RPM] = c.rpm;
-        if (c.speed_valid) v[SPEED] = c.speed_deci_kmh;
-        if (c.gear_valid) v[GEAR] = c.gear;
+        // These three can drive device-priority speed. Reject fallback tires
+        // and parameter-only pages. Datai carries a direct speed in its RTD page.
+        bool derived = id == ESP_BMS_CTRL_TYPE_FARDRIVER || id == ESP_BMS_CTRL_TYPE_SUNIU ||
+                       id == ESP_BMS_CTRL_TYPE_YANXIN;
+        if (c.speed_valid && (!derived || (c.controller_speed_params_valid && c.rpm_valid)))
+            v[SPEED] = c.speed_deci_kmh;
+        // 256 is outside the wire byte range. See EspData.REVERSE.
+        if (c.gear_valid) v[GEAR] = c.gear_reverse ? 256 : c.gear;
         if (c.power_valid) v[POWER] = c.power_w;
         if (c.motor_temp_valid) v[MOTOR] = c.motor_temp_c;
         if (c.throttle_valid) v[THROTTLE] = c.throttle_percent;
@@ -164,7 +170,7 @@ jbyteArray BRIDGE(query)(JNIEnv *env, jclass cls, jint id, jint step, jboolean o
     return out;
 }
 jintArray BRIDGE(feed)(JNIEnv *env, jclass cls, jint id, jbyteArray bytes) {
-    uint8_t buf[512];
+    uint8_t buf[AWAKEN_BLE_NOTIFICATION_MAX];
     int n = bytes ? (*env)->GetArrayLength(env, bytes) : 0;
     if (n <= 0 || n > sizeof(buf)) return NULL;
     (*env)->GetByteArrayRegion(env, bytes, 0, n, (jbyte *)buf);

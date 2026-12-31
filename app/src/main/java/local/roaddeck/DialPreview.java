@@ -13,10 +13,15 @@ final class DialPreview extends View {
     private final Main owner;
     private final DuskDial dusk;
     private final ThunderHome thunder;
+    private final LightwingArt wing;
+    private final LightwingArt.Data sample;
     private final ThemeCluster ktm;
     private long start;
+    private boolean manual;
     DialPreview(Main a,Palette p){
         super(a);theme=p;owner=a;
+        wing=p.id==Palette.WING?new LightwingArt():null;
+        sample=wing==null?null:LightwingArt.demo();
         thunder=p.id==Palette.THUNDER?new ThunderHome(a,null,null):null;
         dusk=p.id==Palette.DUSK?new DuskDial():null;
         ktm=p.id==Palette.SPORT?new ThemeCluster(a,null,null):null;
@@ -24,6 +29,16 @@ final class DialPreview extends View {
     }
     void paint(Canvas c,int width,int height,long elapsed,boolean moving){
         float t=elapsed/1000f;
+        if(wing!=null){
+            sample.speed=moving?Math.round(26+20*DuskMotion.ease((t-.4f)/2)+27*DuskMotion.ease((t-3)/3)-49*DuskMotion.ease((t-8)/2.5f)):46;
+            sample.peak=moving&&t>=6?73:Math.max(68,sample.speed);
+            sample.watts=t>=8&&t<10.5f?-1020:sample.speed>65?4680:1350;
+            sample.power=sample.watts<0?"-1.02 kW":sample.watts>2000?"4.68 kW":"1.35 kW";
+            sample.day=manual?owner.prefs.getBoolean("wing.day",false):t>=10.5f;
+            sample.single=owner.prefs.getBoolean("wing.stars",false);
+            wing.draw(c,width,height,sample,manual||t>=3,elapsed,moving,null);
+            return;
+        }
         if(thunder!=null){
             int speed=ThunderMotion.previewSpeed(elapsed);
             int w=Math.min(width,Math.round(height*2.2f)),h=Math.round(w/2.2f);
@@ -47,7 +62,7 @@ final class DialPreview extends View {
     }
     private void restart(){
         if(thunder!=null)thunder.releaseShot();
-        start=0;invalidate();
+        start=0;manual=false;invalidate();
     }
     @Override protected void onDetachedFromWindow(){
         if(thunder!=null)thunder.releaseShot();
@@ -61,6 +76,17 @@ final class DialPreview extends View {
         paint(c,getWidth(),getHeight(),t,enabled);
         if(enabled&&t<(thunder==null?13000:2*ThunderMotion.SHOT_MS))postInvalidateOnAnimation();
     }
+    private void wingChoice(Main a,LinearLayout row,String key,String yes,String no){
+        TextView choice=a.button(a.prefs.getBoolean(key,false)?yes:no,0x254dbee0,Main.WHITE,v->{
+            boolean on=!a.prefs.getBoolean(key,false);
+            a.prefs.edit().putBoolean(key,on).apply();
+            ((TextView)v).setText(on?yes:no);manual=true;
+            // Replay the acceleration immediately, even after the original preview ended.
+            start=SystemClock.elapsedRealtime()-3000;invalidate();
+        });
+        choice.setContentDescription("大仪表切换"+yes+"或"+no);
+        a.add(row,choice,0,65);
+    }
     static void show(Main a,int id){
         Dialog dialog=new Dialog(a,android.R.style.Theme_Material_NoActionBar_Fullscreen);
         Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Palette.BASE[id]));
@@ -70,6 +96,10 @@ final class DialPreview extends View {
         DialPreview scene=new DialPreview(a,new Palette(id,id==a.skins.colors.id?a.skins.colors.accent:0,false,false));
         a.add(root,row,0,46);
         a.add(row,a.label(Palette.NAMES[id]+"  /  示例数据",16,Main.WHITE),1,0);
+        if(id==Palette.WING){
+            scene.wingChoice(a,row,"wing.day","日间","夜间");
+            scene.wingChoice(a,row,"wing.stars","单束","多束");
+        }
         TextView replay=a.button("重播",0x24ffc68a,Main.MINT,v->scene.restart());
         replay.setEnabled(a.motion.themes()&&android.animation.ValueAnimator.areAnimatorsEnabled());
         if(!replay.isEnabled())replay.setText("动效已关闭");

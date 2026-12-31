@@ -1,16 +1,33 @@
 package local.roaddeck;
 
-/** Owner-confirmed APT display mapping. Does not write a mode to the controller. */
-enum DriveMode {
-    ECO(0xff31e884), STREET(0xffffda21), SPORT(0xffe00020), R(0xffff8214);
+/** Display aliases for reported levels only. Never derive a gear from speed or RPM. */
+final class DriveMode {
+    static final DriveMode ECO=new DriveMode("ECO",0xff31e884),
+        STREET=new DriveMode("STREET",0xffffda21), SPORT=new DriveMode("SPORT",0xffe00020),
+        R=new DriveMode("R",0xffff8214), MISSING=new DriveMode("—",0xffa7b5c4);
+    private static final DriveMode[] levels=new DriveMode[255];
+    static {
+        levels[1]=ECO;levels[2]=STREET;levels[3]=SPORT;
+    }
+    private final String label;
     final int color;
-    DriveMode(int color){this.color=color;}
+    private DriveMode(String label,int color){this.label=label;this.color=color;}
+    String name(){return label;}
+    // The diagnostic table keeps its missing-value marker. Dials also release
+    // the badge's layout space and touch target when the reading disappears.
+    static DriveMode dashboard(DriveMode value){return value==MISSING?null:value;}
+    // Called on the main thread. Keep identity stable between dashboard refreshes.
+    static DriveMode level(int n){
+        if(n<=0||n>=levels.length)return MISSING;
+        if(levels[n]==null)levels[n]=new DriveMode(Integer.toString(n),0xff79d9ff);
+        return levels[n];
+    }
     static DriveMode from(String gear){
         if(gear==null)return null;
         switch(gear){
-            case "D1":return ECO;
-            case "D2":return STREET;
-            case "D3":return SPORT;
+            case "D1":return level(1);
+            case "D2":return level(2);
+            case "D3":return level(3);
             case "R":return R;
             default:return null;
         }

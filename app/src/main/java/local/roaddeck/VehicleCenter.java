@@ -47,8 +47,11 @@ final class VehicleCenter {
     }
     private String saving;
     boolean onAptPage(){return foreground&&a.screen==12&&page==1&&drawnPage==1&&!a.roadMap.driving();}
+    boolean canStopDashboard(){
+        return extensions[1].model.id==0&&controller.capture.dashboard();
+    }
     void stopDashboard(){
-        if(controller.capture.dashboard()){
+        if(canStopDashboard()){
             controller.setAutoRead(false);
             a.tell("已关闭自动读取，可在控制器页重新开启");
         }
@@ -110,7 +113,23 @@ final class VehicleCenter {
     private int detailMode;
     private RideEnergy energy=new RideEnergy();
     final WheelMeter wheel;
-    void refreshWheel(){if(foreground&&wheel!=null)a.hub.refreshSpeed();}
+    void refreshWheel(){
+        if(foreground&&wheel!=null){a.hub.refreshSpeed();refreshGear();}
+    }
+    private DriveMode controllerGear(long now){
+        EspLink motor=extensions[1];
+        if(motor.model.id==0){
+            DriveMode mode=controller.bound()?controller.capture.dashboardGear(now):null;
+            return mode==null?DriveMode.MISSING:mode;
+        }
+        boolean active=motor.model==EspModel.HOTSPOT?hub.active():motor.active();
+        return active?reading(1).gear(now):DriveMode.MISSING;
+    }
+    void refreshGear(){
+        DriveMode gear=foreground&&(a.screen==0||a.wingPage&&a.screen==1)
+            ?DriveMode.dashboard(controllerGear(SystemClock.elapsedRealtime())):null;
+        if(a.lastGear!=gear)a.gearIndicator(gear);
+    }
     void resetEnergy(){energy=new RideEnergy();}
     void energySample(AntStatus s){
         boolean moving=a.hub.riding()&&a.freshFix()!=null;
@@ -228,8 +247,11 @@ final class VehicleCenter {
                 EspModel next=i==0?EspModel.HOTSPOT:models[i-1];
                 String note=next.note;
                 if(next.id!=0)note+="\n实验性只读接入，尚未实车验证。";
-                if(next.id>0)note+=which==1?"仅本次连接。启用轮速后，桌面投屏期间继续读取。":"仅本次连接，进入后台会断开。";
-                if(next.id==8)note+="优先匹配 F400 的收发通道。";
+                if(next.id>0)note+=which==1?"仅本次连接。":"仅本次连接，进入后台会断开。";
+                if(which==1&&next.id!=0)note+="有有效挡位或启用轮速时，桌面投屏期间继续读取。";
+                if(next.id==8||next.id==17)note+="优先匹配 F400 的收发通道。";
+                else if(next.id==6)note+="多个串口组合都匹配时会停止连接。";
+                else if(next.id==11)note+="支持 FFE0 服务内的双写通道。";
                 else if(next.id>0&&next.notify==null&&next.id!=109)note+="需唯一蓝牙串口通道。";
                 if(next.id==0&&link(which).bound())note+="将恢复原绑定的连接偏好。";
                 new DriveDialog.Builder(a).setTitle(next.name).setMessage(note)
@@ -626,7 +648,9 @@ final class VehicleCenter {
         if(hub.active())hub.stop("后台已停止");
     }
     void backgroundCast(){
-        if(wheel.retainForCast()){
+        boolean gear=a.casting()&&extensions[1].model.id!=0&&
+            controllerGear(SystemClock.elapsedRealtime())!=DriveMode.MISSING;
+        if(wheel.retainForCast()||gear){
             if(extensions[0].active())extensions[0].stop("后台已断开");
             if(extensions[1].model!=EspModel.HOTSPOT&&hub.active())hub.stop("后台已停止");
         }else pauseExtended();
@@ -683,8 +707,9 @@ final class VehicleCenter {
         captureButton=liveButton=chooseButton=copyButton=saveButton=null;
         imports.detach();tires.clearView();body.removeAllViews();selected=page==0?battery:controller;
         ui=new SettingsStyle(a);
-        LinearLayout bar=a.box(true,0,0);body.addView(bar,slot(-1,a.dp(51),0,0));
         boolean narrow=a.getResources().getConfiguration().screenWidthDp<610;
+        boolean compactWing=a.wingPage&&!narrow&&a.getResources().getConfiguration().screenHeightDp<410;
+        LinearLayout bar=a.box(true,0,0);body.addView(bar,slot(-1,a.dp(compactWing?43:51),0,0));
         TextView back=ui.tab("设置",SettingsStyle.Icon.BACK,false,false,narrow,()->a.go(5));
         back.setContentDescription("返回设置");
         bar.addView(back,slot(a.dp(narrow?60:84),-1,0,3));
@@ -714,7 +739,7 @@ final class VehicleCenter {
             extendedPanel(stack,narrow);return;
         }
         LinearLayout switches=a.box(true,0,0);
-        stack.addView(switches,slot(-1,a.dp(44),0,0));
+        stack.addView(switches,slot(-1,a.dp(compactWing?38:44),0,0));
         detailButton=button("",false,()->{
             if(castDetail())castDetail(false);else diagnostics(false);
         });
@@ -739,7 +764,7 @@ final class VehicleCenter {
             content.addView(readings,slot(-1,a.dp(166),0,3));
             content.addView(controls,slot(-1,a.dp(184),0,3));
         }else{
-            content.setMinimumHeight(a.dp(184));
+            content.setMinimumHeight(a.dp(compactWing?152:184));
             fill(content,readings,1.42f,3);fill(content,controls,1f,3);
         }
         if(page==0)batteryPanel(readings);else aptPanel(readings);
@@ -864,14 +889,13 @@ final class VehicleCenter {
     void update(){
         a.hub.refreshSpeed();
         if(a.screen==12&&drawnPage==page)renderDetails();
-        DriveMode gear=foreground&&a.screen==0&&controller.bound()?controller.capture.dashboardGear(SystemClock.elapsedRealtime()):null;
-        if(a.lastGear!=gear)a.gearIndicator(gear);
+        refreshGear();
         tires.update();
         maybeAutoCloud();
         if(foreground&&a.dashboardActive())assistant.tick();
         AntStatus ble=battery.sample();
         if(rail!=null){
-            rail.bind(a.screen==0,enabled,instrumentBattery(),showTires(),
+            rail.bind(a.screen==0||a.wingPage,enabled,instrumentBattery(),showTires(),
                 tires.frontText,tires.rearText,tires.frontTempText,tires.rearTempText,
                 tires.manualLabel);
         }
@@ -912,6 +936,7 @@ final class VehicleCenter {
         }
         if(page==1){
             AptCapture log=controller.capture;
+            PressFeedback.text(secondButton,"车速来源 · "+wheel.mode());
             boolean busy=log.active(),continuous=busy&&log.continuous();
             boolean manual=busy&&!continuous;
             boolean export=!manual&&log.available();

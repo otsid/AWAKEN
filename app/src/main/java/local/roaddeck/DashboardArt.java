@@ -92,7 +92,7 @@ final class DashboardArt {
             glow(c,500,316,435,2,alpha(p.accent,107));
             return;
         }
-        if(p.id==Palette.THUNDER||p.id==Palette.MIST||p.id==Palette.DOOM){c.drawColor(p.base);return;}
+        if(p.id==Palette.WING||p.id==Palette.THUNDER||p.id==Palette.MIST||p.id==Palette.DOOM){c.drawColor(p.base);return;}
         if(p.id==Palette.EVA){
             c.drawPaint(fade(0,0,0,450,0xff131125,0xff0e0d18,0xff090912));
             glow(c,535,189,389,236,0x344c3097);

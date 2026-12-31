@@ -12,7 +12,7 @@
 #define A8_HEAD 0xA8U
 #define A8_HEADER_LEN 6U
 #define A8_TRAILER_LEN 2U
-#define A8_STREAM_CAPACITY 192U
+#define A8_STREAM_CAPACITY AWAKEN_CTRL_STREAM_CAPACITY
 #define A8_MAX_ACCEPTED_LEN 56U /* len + 8 <= 64（ESP_BMS_CTRL_FRAME_MAX_LEN） */
 
 #define A8_CMD_REALTIME 0x24U
@@ -96,6 +96,7 @@ static bool s_controller_temp_valid;
 static bool s_motor_temp_valid;
 static bool s_throttle_valid;
 static bool s_gear_valid;
+static bool s_reverse;
 static bool s_fault_valid;
 
 static uint16_t s_voltage_deci_v;
@@ -205,6 +206,18 @@ static void parse_realtime(const uint8_t *payload, size_t len)
     /* byte12：高 4 位运行状态，低 4 位档位。 */
     s_gear_valid = true;
     s_gear = (uint8_t)(payload[A8_OFF_GEAR] & 0x0FU);
+    s_reverse = false;
+    /* The identified F400 uses the same level/direction pair as AptCapture.
+     * A reverse report overrides a retained forward level. Other A8 variants
+     * keep their own low-nibble encoding. */
+    if (s_f400_poll && len == 31U) {
+        const uint8_t state = payload[A8_OFF_CONTROLLER_STATE];
+        const uint8_t raw = payload[A8_OFF_GEAR];
+        s_reverse = state == 0x04U || state == 0x14U;
+        s_gear = (raw >= '1' && raw <= '3') ? (uint8_t)(raw - '0') : raw;
+        s_gear_valid = s_reverse || ((state == 0x02U || state == 0x12U) &&
+                                     s_gear >= 1U && s_gear <= 3U);
+    }
 
     if (read_u16_le(payload, len, A8_OFF_CURRENT_FAULT, &fault_bitmap)) {
         s_fault_code = fault_bitmap;
@@ -311,6 +324,7 @@ void esp_bms_ctrl_apt_a8_reset(void)
     s_motor_temp_valid = false;
     s_throttle_valid = false;
     s_gear_valid = false;
+    s_reverse = false;
     s_fault_valid = false;
     s_voltage_deci_v = 0U;
     s_current_centi_a = 0;
@@ -375,6 +389,7 @@ void esp_bms_ctrl_apt_a8_telemetry(esp_bms_ctrl_telemetry_t *out)
     out->throttle_valid = s_throttle_valid;
     out->throttle_percent = s_throttle_percent;
     out->gear_valid = s_gear_valid;
+    out->gear_reverse = s_reverse;
     out->gear = s_gear;
     out->fault_valid = s_fault_valid;
     out->fault_code = s_fault_code;

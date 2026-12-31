@@ -34,6 +34,7 @@ final class Gauge extends ViewGroup {
         int km=-1;
         try{km=Integer.parseInt(a.speed.getText().toString());}catch(NumberFormatException ignored){}
         history.sample(android.os.SystemClock.elapsedRealtime(),km);
+        if(a.wingPage)a.wing.reading(km);
         if(a.thunderPage)a.thunder.reading(km);
         if(a.mist!=null&&a.mist.isAttachedToWindow())a.mist.reading(km);
         if(expanded||standard)wide.reading(km);

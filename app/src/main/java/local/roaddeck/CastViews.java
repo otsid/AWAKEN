@@ -25,6 +25,7 @@ final class CastViews {
         }
     }
     static View map(Main a){
+        if(a.wingPage&&a.roadMap.page.getParent()==a.wing)return a.roadMap.castSurface();
         if(a.screen==1&&a.roadMap.page.getParent()==a.motionContent())return a.roadMap.castSurface();
         if(a.screen==12&&a.vehicle.castPage()==VehicleCenter.POSITION)return a.vehicle.imports.castSurface();
         return null;

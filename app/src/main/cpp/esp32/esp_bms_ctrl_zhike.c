@@ -21,7 +21,7 @@
 #define ZHIKE_WORD_COUNT 32U
 #define ZHIKE_SHORT_RESPONSE_LEN 4U
 /* 两帧余量，保证分片/粘包时总能凑出完整帧 */
-#define ZHIKE_STREAM_CAPACITY (ZHIKE_FRAME_LEN * 3U)
+#define ZHIKE_STREAM_CAPACITY AWAKEN_CTRL_STREAM_CAPACITY
 
 /* 温度合理性上限：raw 为百分之一摄氏度（无符号解析），> 200.00 °C 视为越界 */
 #define ZHIKE_TEMP_RAW_MAX 20000U

@@ -26,10 +26,10 @@ final class EspModel {
         new EspModel(3,"远驱 YuanQu FOC","只解析 FOC 分页推送，需支持发现及保活。"),
         new EspModel(4,"凌博 Lingbo","需先读到有效标定比例，之后才显示实时值。","fff0","fff1","fff2"),
         new EspModel(5,"大泰 Datai","只读 RTD 数据块，车速取设备上报。"),
-        new EspModel(6,"速牛 Suniu","需支持 F3 实时页，缺少轮胎参数时车速可能为空。"),
+        new EspModel(6,"速牛 Suniu","请先断开其他 App 的蓝牙连接。需支持 F3 实时页，缺少轮胎参数时车速可能为空。"),
         new EspModel(7,"雁鑫 Yanxin VITMC","仅客户号 0、方案 1F，需本人 4 位可见 ASCII 密码。仅尝试一次。"),
         new EspModel(8,"APT A8","兼容 F400 的 A8 状态帧。自动重连和日志请选 APT F400。"),
-        new EspModel(9,"APT 安培旧版","32 字节帧无校验，挡位和电机温度仅供参考。"),
+        new EspModel(9,"APT 安培旧版","32 字节帧无校验，挡位未确认，电机温度仅供参考。"),
         new EspModel(10,"顿恩 DN","只读 Modbus，估算车速采用协议默认轮周。"),
         new EspModel(11,"智科 GEKOO","需支持 67 字节通知，转速按协议比例折算。"),
         new EspModel(12,"晶汇 JH","需支持 JN 和 Modbus 实时块，建议协商 MTU 128。"),
@@ -38,7 +38,7 @@ final class EspModel {
         new EspModel(15,"昕达动能 Xinda","只认 25 字节帧，转速受电机极对数影响。"),
         new EspModel(16,"好盈 Hobbywing SPD","仅 SPD 多页协议，应答仅校验结构。"),
         new EspModel(17,"APT 自动识别","仅在 APT 系列中轮询 A8 和旧版查询，旧帧无校验。"),
-        new EspModel(18,"APT AUSI 定制版","只读 0xDF 实时帧，无校验，挡位仅供参考。")
+        new EspModel(18,"APT AUSI 定制版","只读 0xDF 实时帧，无校验，挡位未确认。")
     };
     final int id;
     final String name,note;
@@ -51,19 +51,48 @@ final class EspModel {
     static UUID uuid(String s){
         return s==null?null:UUID.fromString(s.length()==4?"0000"+s+"-0000-1000-8000-00805f9b34fb":s);
     }
+    boolean acceptsService(UUID candidate){
+        if(candidate==null||id<=0||id==109)return false;
+        if(service!=null)return service.equals(candidate);
+        return candidate.equals(Channels.FFE0)||candidate.equals(Channels.FFF0)||
+            candidate.equals(uuid("ff00"))||candidate.equals(uuid("ffe5"))||candidate.equals(Channels.NUS);
+    }
+    boolean acceptsNotify(UUID candidate,boolean canNotify,boolean hasCcc){
+        return canNotify&&hasCcc&&(notify==null||notify.equals(candidate));
+    }
+    boolean acceptsWrite(UUID candidate,boolean acknowledged,boolean unacknowledged){
+        return (acknowledged||id!=107&&unacknowledged)&&(write==null||write.equals(candidate));
+    }
     // Call once per eligible RX/TX pair from the same service instance. Never
     // disambiguate by discovery order or combine characteristics across services.
     static final class Channels<T> {
         private static final UUID FFE0=uuid("ffe0"),FFE1=uuid("ffe1"),FFE2=uuid("ffe2");
-        private final boolean a8,zhike;
+        private static final UUID FFEC=uuid("ffec"),FFF0=uuid("fff0"),FFF1=uuid("fff1"),FFF2=uuid("fff2");
+        private static final UUID NUS=uuid("6e400001-b5a3-f393-e0a9-e50e24dcca9e"),
+            NUS_RX=uuid("6e400003-b5a3-f393-e0a9-e50e24dcca9e"),NUS_TX=uuid("6e400002-b5a3-f393-e0a9-e50e24dcca9e");
+        private final boolean a8,zhike,suniu;
+        private int serialPairs;
         private int candidates,preferred;
         private int initCount,pollCount;
         private T initRx,pollRx;
         T rx,tx,init;
-        Channels(EspModel model){a8=model.id==8||model.id==17;zhike=model.id==11;}
+        Channels(EspModel model){a8=model.id==8||model.id==17;zhike=model.id==11;suniu=model.id==6;}
+        // A single recognized serial layout can coexist with unrelated writable characteristics.
+        // Two plausible layouts or duplicate service instances remain ambiguous.
+        private static boolean serialPair(UUID svc,UUID notify,UUID write,boolean shared){
+            if(FFE0.equals(svc)){
+                if(shared)return notify.equals(write)&&(FFE1.equals(notify)||FFEC.equals(notify));
+                return FFE1.equals(notify)&&FFE2.equals(write);
+            }
+            if(FFF0.equals(svc))return FFF1.equals(notify)&&FFF2.equals(write);
+            return NUS.equals(svc)&&NUS_RX.equals(notify)&&NUS_TX.equals(write);
+        }
         void offer(UUID service,T r,UUID notify,boolean notification,T w,UUID write,boolean noResponse){
             candidates++;
-            if(a8&&FFE0.equals(service)&&FFE1.equals(notify)&&FFE2.equals(write)&&notification&&noResponse){
+            if(suniu&&serialPair(service,notify,write,r==w)){
+                serialPairs++;
+                rx=r;tx=w;
+            }else if(a8&&FFE0.equals(service)&&FFE1.equals(notify)&&FFE2.equals(write)&&notification&&noResponse){
                 preferred++;
                 rx=r;tx=w;
             }else if(candidates==1){rx=r;tx=w;}
@@ -76,7 +105,7 @@ final class EspModel {
         boolean aptPair(){return preferred==1;}
         // The same RX object is required on both pairs, even for identical service UUIDs.
         boolean dualWrite(){return initCount==1&&pollCount==1&&initRx==pollRx;}
-        boolean unique(){return candidates==1||aptPair()||dualWrite();}
+        boolean unique(){return candidates==1||serialPairs==1||aptPair()||dualWrite();}
     }
     int interval(boolean online){
         if(id>=101)return id==110?1000:750;

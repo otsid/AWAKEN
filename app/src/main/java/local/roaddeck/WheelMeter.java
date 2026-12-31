@@ -9,7 +9,7 @@ import android.widget.*;
 
 /** One selected controller drives the existing gauge and cast speed stream. */
 final class WheelMeter {
-    private static final String[] MODES={"GPS","控制器优先","自动 · GPS 优先"};
+    private static final String[] MODES={"GPS","控制器优先","自动 · GPS 优先","自动 · 设备优先"};
     private final VehicleCenter center;
     private final Main a;
     private final EspLink link;
@@ -21,12 +21,13 @@ final class WheelMeter {
     private WheelSpeed profile=WheelSpeed.OFF;
     private WheelSpeed.Calibration calibration;
     private long stamp;
+    private boolean usingDevice;
 
     WheelMeter(VehicleCenter center,EspLink link,EspHub hub){
         this.center=center;this.a=center.a;this.link=link;this.hub=hub;
     }
     void forgetApt(){
-        a.prefs.edit().remove("wheel.mode").remove("wheel.mm").remove("wheel.ratio").remove("wheel.poles").apply();
+        clear(a.prefs.edit(),"wheel.").apply();
         if(id==0){profile=WheelSpeed.OFF;calibration=null;epoch++;cancelTimer();}
     }
     private void sync(){
@@ -37,28 +38,39 @@ final class WheelMeter {
         if(next==id&&device.equals(address)&&generation==session)return;
         cancelTimer();calibration=null;epoch++;
         id=next;device=address;session=generation;profile=WheelSpeed.OFF;
-        prefix=id==0?"wheel.":"wheel.ext."+id+".";
-        if(id<0||device.isEmpty()||id>0&&(!device.equals(VehicleBinding.address(device))||
-            !device.equals(a.prefs.getString(prefix+"device",""))))return;
-        profile=new WheelSpeed(a.prefs.getInt(prefix+"mode",0),a.prefs.getInt(prefix+"mm",0),
-            a.prefs.getFloat(prefix+"ratio",1),a.prefs.getInt(prefix+"poles",1));
+        if(id<0||device.isEmpty()||!device.equals(VehicleBinding.address(device)))return;
+        // APT has one verified binding, cleared explicitly on unbind. Extensions
+        // can switch between several devices of the same model without unbinding.
+        String legacy="wheel.ext."+id+".";
+        prefix=id==0?"wheel.":legacy+java.util.UUID.nameUUIDFromBytes(
+            device.getBytes(java.nio.charset.StandardCharsets.US_ASCII))+".";
+        String from=prefix;
+        if(id>0&&!a.prefs.contains(prefix+"mode")&&device.equals(a.prefs.getString(legacy+"device","")))
+            from=legacy;
+        int mode=a.prefs.getInt(from+"mode",0);
+        if(mode==WheelSpeed.DEVICE&&!WheelSpeed.hasDeviceSpeed(id))mode=WheelSpeed.GPS;
+        profile=new WheelSpeed(mode,a.prefs.getInt(from+"mm",0),a.prefs.getFloat(from+"ratio",1),
+            id==15?1:a.prefs.getInt(from+"poles",1),a.prefs.getInt(from+"correction",WheelSpeed.NEUTRAL));
+    }
+    private static SharedPreferences.Editor clear(SharedPreferences.Editor edit,String key){
+        return edit.remove(key+"device").remove(key+"mode").remove(key+"mm")
+            .remove(key+"ratio").remove(key+"poles").remove(key+"correction");
     }
     private void save(WheelSpeed p){
         profile=p;calibration=null;epoch++;
         if(id>=0){
             SharedPreferences.Editor edit=a.prefs.edit();
-            if(id>0&&p.mode==WheelSpeed.GPS){
-                edit.remove(prefix+"device").remove(prefix+"mode").remove(prefix+"mm")
-                    .remove(prefix+"ratio").remove(prefix+"poles");
-            }else{
-                if(id>0)edit.putString(prefix+"device",device);
-                edit.putInt(prefix+"mode",p.mode).putInt(prefix+"mm",p.mm)
-                    .putFloat(prefix+"ratio",p.ratio).putInt(prefix+"poles",p.poles);
-            }
+            String legacy="wheel.ext."+id+".";
+            if(id>0&&device.equals(a.prefs.getString(legacy+"device","")))clear(edit,legacy);
+            if(p.mode==WheelSpeed.GPS&&!p.valid())clear(edit,prefix);
+            else edit.putInt(prefix+"mode",p.mode).putInt(prefix+"mm",p.mm)
+                .putFloat(prefix+"ratio",p.ratio).putInt(prefix+"poles",p.poles)
+                .putInt(prefix+"correction",p.correction);
             edit.apply();
         }
         center.update();
     }
+    private long lifetime(){return id==2?7000:3000;}
     private int rpm(long now){
         stamp=0;
         if(id==0){
@@ -71,6 +83,7 @@ final class WheelMeter {
         if(id<0?!hub.active():!link.active())return -1;
         EspData data=id<0?hub.data(1):link.data;
         stamp=data.stamp(EspData.RPM);
+        if(now<stamp||now-stamp>=lifetime())return -1;
         return data.get(EspData.RPM,now);
     }
     private void cancelTimer(){
@@ -83,15 +96,23 @@ final class WheelMeter {
         sync();
         return id!=0&&profile.mode!=WheelSpeed.GPS&&a.casting();
     }
+    String sourceLabel(){return usingDevice?"设备车速":"轮速估算";}
+    private int deviceSpeed(long now){
+        if(!WheelSpeed.hasDeviceSpeed(id)||!link.active())return -1;
+        return WheelSpeed.deviceSpeed(id,link.data.get(EspData.SPEED,now),now-link.data.stamp(EspData.SPEED));
+    }
     int display(int gps){
         sync();
+        usingDevice=false;
         if(!center.foreground||profile.mode==WheelSpeed.GPS){cancelTimer();return -1;}
         long now=SystemClock.elapsedRealtime();
         int value=rpm(now);
         // BlueStone polls every five seconds. Do not extend freshness on other pages.
-        long lifetime=id==2?7000:3000;
-        int result=profile.display(gps,value,now-stamp,lifetime);
-        long deadline=result<0?0:stamp+lifetime;
+        long lifetime=lifetime();
+        int deviceKmh=profile.mode==WheelSpeed.DEVICE?deviceSpeed(now):-1;
+        usingDevice=deviceKmh>=0;
+        int result=usingDevice?deviceKmh:profile.display(gps,value,now-stamp,lifetime);
+        long deadline=usingDevice?link.data.stamp(EspData.SPEED)+3000:result<0?0:stamp+lifetime;
         if(deadline!=due){
             cancelTimer();due=deadline;
             if(due!=0)a.timer.postDelayed(expire,due-now);
@@ -115,22 +136,86 @@ final class WheelMeter {
         }
         return true;
     }
+    private static String percent(int value){return value/10+"."+value%10+"%";}
+    private static String kmh(double value){
+        return value<0?"—":String.format(java.util.Locale.ROOT,"%.1f km/h",value);
+    }
+    // Keep the comparison in the dialog only. No location or speed history.
+    private LinearLayout comparison(int key){
+        SettingsStyle ui=new SettingsStyle(a);
+        LinearLayout box=a.box(false,0,0);
+        ui.surface(box,ui.wash,ui.line,14);
+        box.setPadding(a.dp(12),a.dp(7),a.dp(12),a.dp(7));
+        TextView motor=ui.label("",16,ui.ink,true),reference=ui.label("",15,ui.ink,false);
+        TextView note=ui.label("",14,ui.accent,false);
+        box.addView(motor,-1,a.dp(26));box.addView(reference,-1,a.dp(25));box.addView(note,-1,a.dp(23));
+        Runnable tick=new Runnable(){
+            public void run(){
+                sync();
+                if(key!=epoch||!center.onAptPage()){
+                    motor.setText("设备或页面已变化，请重新打开");reference.setText("");note.setText("");return;
+                }
+                long now=SystemClock.elapsedRealtime();
+                int value=rpm(now);
+                double gps=a.hub.comparisonSpeed(now);
+                double error=profile.errorPercent(value,gps,stamp-a.hub.comparisonTime());
+                PressFeedback.text(motor,(value<0?"—":value)+" rpm     轮速估算  "+kmh(profile.speed(value)));
+                PressFeedback.text(reference,"GPS  "+kmh(gps)+"     轮速偏差  "+
+                    (Double.isNaN(error)?"—":String.format(java.util.Locale.ROOT,"%+.1f%%",error)));
+                String hint=profile.valid()?"轮周 "+profile.mm+" mm  ·  减速比 "+profile.ratio+
+                    (profile.poles>1?"  ·  "+profile.poles+" 极对":"")+"  ·  修正 "+percent(profile.correction):
+                    "选择控制器优先，设置轮周和修正系数";
+                if(WheelSpeed.hasDeviceSpeed(id)){
+                    int speed=deviceSpeed(now);
+                    hint="设备车速 "+(speed<0?"—":speed+" km/h")+(profile.valid()?"  ·  轮速修正 "+percent(profile.correction):"");
+                }
+                if(id==0&&!center.controller.autoRead())hint="开启自动读取后可对照转速";
+                if(calibration!=null)hint=calibration.suggested>0?"校准完成，停车后查看建议":
+                    "校准 "+calibration.progress()+"/8  ·  "+calibration.status;
+                PressFeedback.text(note,hint);
+                box.postDelayed(this,500);
+            }
+        };
+        box.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            public void onViewAttachedToWindow(View v){tick.run();}
+            public void onViewDetachedFromWindow(View v){v.removeCallbacks(tick);}
+        });
+        return box;
+    }
     void settings(){
         sync();
         int key=epoch;
-        String[] choices=MODES;
-        if(profile.mode!=WheelSpeed.GPS){
-            choices=java.util.Arrays.copyOf(MODES,4);
-            choices[3]=calibration==null?"GPS 辅助校准":calibration.suggested==0?"校准中 · 查看进度":"查看校准建议";
-        }
-        String info=profile.mode==0?"使用 GPS 测速。选择其他来源可按转速估算车速。":
-            "轮周 "+profile.mm+" mm   ·   减速比 "+profile.ratio+(profile.poles>1?"   ·   极对数 "+profile.poles:"");
-        new DriveDialog.Builder(a).setTitle("仪表车速来源 · "+mode()).setMessage(info)
+        int modes=WheelSpeed.hasDeviceSpeed(id)?4:3;
+        boolean assist=profile.mode!=WheelSpeed.GPS&&profile.valid();
+        String[] choices=java.util.Arrays.copyOf(MODES,modes+(assist?1:0));
+        if(assist)choices[modes]=calibration==null?"GPS 辅助校准":calibration.suggested==0?"校准中 · 查看进度":"查看校准建议";
+        DriveDialog.Builder menu=new DriveDialog.Builder(a).setTitle("仪表车速来源").setView(comparison(key))
             .setSingleChoiceItems(choices,profile.mode,(d,i)->{
                 if(!same(key))return;
-                if(i==0)save(new WheelSpeed(0,profile.mm,profile.ratio,profile.poles));
-                else if(i==3)assist(key);
+                if(i==modes)assist(key);
+                else if(i==WheelSpeed.GPS){if(profile.mode!=i)save(profile.valid()?profile.withMode(i):WheelSpeed.OFF);}
+                else if(i==WheelSpeed.DEVICE)preferDevice(key);
                 else edit(key,i);
+            }).setNegativeButton("取消",null);
+        if(profile.valid()||profile.mode==WheelSpeed.DEVICE)menu.setNeutralButton("清除校准",(d,i)->{
+            if(!same(key))return;
+            new DriveDialog.Builder(a).setTitle("清除当前设备的校准？")
+                .setMessage("清除这台设备的轮周、减速比、极对数和修正值，切回 GPS。保留蓝牙绑定和其他设备设置。")
+                .setPositiveButton("清除",(dialog,which)->{if(same(key))save(WheelSpeed.OFF);})
+                .setNegativeButton("取消",null).show();
+        });
+        menu.show();
+    }
+    private void preferDevice(int key){
+        String fallback=profile.valid()?"设备车速无效时依次使用已设置的轮速估算和 GPS。":
+            "设备车速无效时使用 GPS。可先在「控制器优先」设置备用轮速。";
+        new DriveDialog.Builder(a).setTitle("设备车速优先")
+            .setMessage((id==5?"优先采用大泰实时上报的车速。":"只采用本次连接中由设备标定参数算出的车速。")+
+                "轮速修正系数不影响设备车速。"+fallback)
+            .setPositiveButton("启用",(d,i)->{
+                if(!same(key))return;
+                save(profile.withMode(WheelSpeed.DEVICE));
+                if(deviceSpeed(SystemClock.elapsedRealtime())<0)a.tell("未收到有效设备车速，已使用备用来源");
             }).setNegativeButton("取消",null).show();
     }
     private EditText field(LinearLayout form,SettingsStyle ui,String title,String hint,String text,int type){
@@ -148,6 +233,8 @@ final class WheelMeter {
             profile.valid()?String.valueOf(profile.mm):"",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         EditText ratio=field(form,ui,"减速比 · 电机转数 ÷ 车轮转数","直驱填 1",
             profile.valid()?Float.toString(profile.ratio):"1",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        EditText correction=field(form,ui,"轮速修正（%）· 100 不修正，偏高时调低","85–115，最多一位小数",
+            profile.valid()?Float.toString(profile.correction/10f):"100",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
         CheckBox electric=new CheckBox(a);
         electric.setText("设备上报电转速（eRPM）");electric.setTextColor(ui.ink);
         electric.setChecked(profile.poles>1);
@@ -191,7 +278,9 @@ final class WheelMeter {
                 try{pairs=Integer.parseInt(poles.getText().toString());}catch(NumberFormatException ignored){pairs=0;}
                 if(pairs<1||pairs>100){poles.setError("填写 1–100 的整数");poles.requestFocus();return;}
             }
-            save(new WheelSpeed(mode,mm,factor,pairs));
+            int scale=WheelSpeed.parseCorrection(correction.getText().toString());
+            if(scale==0){correction.setError("填写 85–115，最多一位小数");correction.requestFocus();return;}
+            save(new WheelSpeed(mode,mm,factor,pairs,scale));
             dialog.dismiss();
             a.tell(id==0&&!center.controller.autoRead()?"已保存，请开启自动读取":MODES[mode]+" · "+mm+" mm");
         });
@@ -200,16 +289,17 @@ final class WheelMeter {
         int result=calibration==null?0:calibration.suggested;
         DriveDialog.Builder b=new DriveDialog.Builder(a).setTitle("GPS 辅助校准").setNegativeButton("关闭",null);
         if(result>0){
-            b.setMessage("当前轮周长 "+profile.mm+" mm，建议 "+result+" mm。请停车核对后应用，减速比和极对数保持不变。")
+            b.setMessage("轮速修正  "+percent(profile.correction)+"  →  "+percent(result)+
+                "\n仅调整转速估算，保留轮周、减速比和极对数。请停车核对后应用。")
                 .setPositiveButton("应用建议",(d,i)->{
                     if(!same(key)||calibration==null||calibration.suggested!=result)return;
                     if(a.hub.riding()||rpm(SystemClock.elapsedRealtime())!=0){a.tell("请停车后应用");return;}
-                    save(new WheelSpeed(profile.mode,result,profile.ratio,profile.poles));
-                    a.tell("轮周长已更新为 "+result+" mm");
+                    save(profile.corrected(result));
+                    a.tell("轮速修正已更新为 "+percent(result));
                 });
         }else{
-            b.setMessage("停车时开始，正常骑行时保持 GPS 和控制器连接。连续取得 8 组稳定的卫星速度和转速后，停车回到这里查看建议。只在内存比对速度，不自动修改设置。"+
-                (calibration==null?"":"\n正在等待稳定数据。请检查转速、轮周长与减速比。"));
+            b.setMessage("停车时开始，保持 GPS 和控制器连接。正常骑行中自动对照 8 组稳定读数，停车后回到这里确认。仅修正轮速估算，不改变设备车速。"+
+                (calibration==null?"":"\n已采集 "+calibration.progress()+"/8  ·  "+calibration.status));
             if(calibration==null)b.setPositiveButton("开始校准",(d,i)->{
                 if(!same(key))return;
                 if(!a.prefs.getBoolean("gps",false)){a.tell("请先开启 GPS 测速");return;}

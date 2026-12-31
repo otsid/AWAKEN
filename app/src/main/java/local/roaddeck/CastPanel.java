@@ -269,6 +269,7 @@ final class CastPanel {
         waiting=false;a.background.removeCallbacks(launch);
         if(desktop!=null){
             desktop.cancel();desktop=null;
+            if(a.wing!=null)a.wing.mapPanel(0);
             if(controls!=null){controls.close();controls=null;a.vehicle.castStopped();}
             if(display!=null){display.restore();display=null;}
             CastService.end(a,this);

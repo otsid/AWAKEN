@@ -13,6 +13,7 @@ final class TopStrip {
     final BroadcastReceiver batteryMonitor;
     final PhoneBattery mistBattery,thunderBattery;
     private final PhoneBattery battery;
+    int phoneLevel(){return battery.level;}
     private final Main a;
     private final TextView expand,control;
     private final TextClock date;
@@ -517,7 +518,15 @@ final class BarSurface extends android.graphics.drawable.Drawable {
             }
         }
         canvas.save();canvas.translate(bounds.left,bounds.top);canvas.scale(density,density);
-        if(p.id==Palette.THUNDER)thunder(canvas,p);
+        if(p.id==Palette.WING){
+            boolean shell=role<=DOCK,tab=role==TAB;
+            float inset=shell?1:4,radius=Math.min(21,h*.47f);
+            ink(shell?p.panel:Palette.alpha(p.accent,tab?61:24));
+            canvas.drawRoundRect(inset,inset,w-inset,h-inset,radius,radius,paint);
+            if(tab){
+                ink(p.accent);canvas.drawRoundRect(w*.38f,h-5,w*.62f,h-2,2,2,paint);
+            }
+        }else if(p.id==Palette.THUNDER)thunder(canvas,p);
         else if(p.id==Palette.DUSK)dusk(canvas,p);
         else if(role<=DOCK)rail(canvas,p,role==HEADER);
         else if(role==TAB)selected(canvas,p);

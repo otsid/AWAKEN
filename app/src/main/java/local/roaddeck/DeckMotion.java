@@ -40,7 +40,7 @@ final class DeckMotion {
         LinearLayout rows=a.box(false,0,0);
         DriveDialog panel=new DriveDialog.Builder(a).setTitle("动效设置")
             .setNeutralButton("使用说明",(dialog,index)->new DriveDialog.Builder(a).setTitle("动效说明")
-                .setMessage("沿导航栏滑动，松手选页。音乐、主题页或设备详情向右滑动返回，地图及进度条保留原操作。\n智能投屏会缩短过渡，完整模式保留正常动效。投屏期间手机和仪表共用动画设置。"
+                .setMessage("沿导航栏滑动，松手选页。音乐、主题页或设备详情向右滑动返回，地图及进度条保留原操作。\n智能投屏会缩短过渡，保留 SU7 加速拖尾，完整模式还会播放背景波纹。投屏期间手机和仪表共用动画设置。"
                     +"\n低功耗模式暂停界面与主题动画，保留即时按键反馈。关闭动效不影响速度、挡位和车辆提醒。")
                 .setNegativeButton("返回",(d,i)->show()).show())
             .setView(rows).setNegativeButton("关闭",null).create();
@@ -89,6 +89,9 @@ final class DeckMotion {
     boolean light(){
         return style==0||a.casting()&&cast==0||a.roadMap!=null&&a.roadMap.driving()
             ||a.hub!=null&&a.hub.riding();
+    }
+    DeckTiming.Dial dialEffects(){
+        return DeckTiming.dial(a.skins.motion,low,theme,style,a.casting(),cast);
     }
     boolean tech(){return style==2&&!light();}
     boolean themes(){return theme&&enabled();}
@@ -195,8 +198,9 @@ final class DeckMotion {
         if(!DeckTiming.musicFade(a.screen,next,rich(),a.casting())||!PressFeedback.enabled(a.motionContent())){
             show.accept(next);return;
         }
-        boolean thunder=a.skins.colors.id==Palette.THUNDER&&!a.skins.colors.photo;
-        if(musicTarget(a.mistPage,thunder,expanded.getAsBoolean())){
+        int themeId=a.skins.colors.id;
+        boolean customPlayer=(themeId==Palette.THUNDER||themeId==Palette.WING)&&!a.skins.colors.photo;
+        if(musicTarget(a.mistPage,customPlayer,expanded.getAsBoolean())){
             returning=a.sound.captureReturn();
             if(returning!=null){show.accept(next);return;}
         }
@@ -285,7 +289,7 @@ final class DeckMotion {
         boolean same=home&&page==0&&palette==a.skins.colors.id;
         boolean morph=same&&wide!=expanded&&layout&&PressFeedback.enabled(a.background);
         boolean intro=page==0&&!same&&themes()&&PressFeedback.enabled(a.background)&&!light();
-        boolean custom=(a.skins.colors.id==Palette.MIST||a.skins.colors.id==Palette.THUNDER)&&!a.skins.colors.photo;
+        boolean custom=(a.skins.colors.id==Palette.MIST||a.skins.colors.id==Palette.THUNDER||a.skins.colors.id==Palette.WING)&&!a.skins.colors.photo;
         if(morph&&!custom){capture(gauge,dial);capture(row,strip);}
         float start=level;
         finishLayout();
@@ -353,7 +357,8 @@ final class DeckMotion {
             leaving.setAlpha(Math.round(255*unit((1-level)*1.45f-.45f)));
             if(leaving.getAlpha()==0)removeGhost();
         }
-        if(a.thunderPage){a.thunder.invalidate();}
+        if(a.wingPage)a.wing.invalidate();
+        else if(a.thunderPage){a.thunder.invalidate();}
         else if(a.mistPage&&a.mist!=null){
             a.mist.parallax(depth());a.mist.mediaChanged();
         }else if(meter!=null){

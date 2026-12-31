@@ -21,9 +21,12 @@ final class Preferences {
         Entry(String name,TextView value,Icon icon){this.name=name;this.value=value;this.icon=icon;}
     }
     private final java.util.ArrayList<Entry> entries=new java.util.ArrayList<>();
+    private String section(int index,boolean wing){
+        return wing&&index==0?"主题与壁纸":wing&&index==1?"导航设置":GROUPS[index];
+    }
     void castPage(CastPage p){
         p.kind=CastPage.Kind.SETTINGS;p.index=group;
-        for(int i=0;i<GROUPS.length;i++)p.tabs.add(GROUPS[i],"",i==group);
+        for(int i=0;i<GROUPS.length;i++)p.tabs.add(section(i,a.wingPage),"",i==group);
         for(Entry e:entries){
             if(e.value==webState)continue; // Phone-only key management.
             if(e.glyph==null){
@@ -114,17 +117,34 @@ final class Preferences {
         boolean stacked=a.getResources().getConfiguration().screenWidthDp<480;
         root.setOrientation(stacked?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
         LinearLayout rail=a.box(stacked,0,3);
-        ui.surface(rail,ui.panel,ui.line,18);
+        boolean wing=a.wingPage&&!stacked;
+        if(!wing)ui.surface(rail,ui.panel,ui.line,18);
+        else{
+            TextView title=ui.label("设置",23,ui.ink,true);
+            title.setPadding(a.dp(10),0,0,0);a.add(rail,title,0,34);
+        }
         if(stacked)a.add(root,rail,0,46);
-        else a.add(root,rail,compact?1.1f:1,0);
+        else a.add(root,rail,wing?1.38f:compact?1.1f:1,0);
+        if(wing){
+            View divider=new View(a);divider.setBackgroundColor(ui.line);
+            root.addView(divider,new LinearLayout.LayoutParams(1,-1));
+        }
         entries.clear();String[] names=GROUPS;
         Icon[] icons={Icon.DESKTOP,Icon.NAV,Icon.DEVICE,Icon.CAR};
         for(int i=0;i<names.length;i++){
             int which=i;
-            TextView t=ui.tab(names[i],icons[i],i==group,true,compact,()->{
+            String name=section(i,wing);
+            TextView t=ui.tab(name,icons[i],i==group,true,compact,()->{
                 if(which==3){a.vehicle.openSettings();return;}
                 if(group!=which){group=which;draw();refresh();a.motion.reveal(body,false);}
             });
+            if(wing){
+                ui.surface(t,i==group?ui.wash:0,0,10);
+                t.setTextColor(i==group?ui.accent:ui.muted);
+                t.setCompoundDrawablesWithIntrinsicBounds(ui.symbol(icons[i],i==group?ui.accent:ui.muted,17),null,null,null);
+                t.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);t.setPadding(a.dp(9),0,0,0);
+                t.setCompoundDrawablePadding(a.dp(8));
+            }
             t.setContentDescription(i==3?names[i]:"设置 · "+names[i]);a.add(rail,t,1,0);
         }
         ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);
@@ -133,8 +153,17 @@ final class Preferences {
         body=a.box(false,0,0);
         body.setMinimumHeight(a.dp(group==0?174:270));
         scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
+        if(wing){
+            body.setPadding(a.dp(16),0,a.dp(12),0);
+            android.graphics.drawable.GradientDrawable line=new android.graphics.drawable.GradientDrawable();
+            line.setColor(ui.line);line.setSize(1,1);
+            body.setDividerDrawable(line);body.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+            TextView title=ui.label(group==0?Palette.NAMES[Palette.WING]:GROUPS[group],22,ui.ink,true);
+            body.addView(title,new LinearLayout.LayoutParams(-1,a.dp(37)));
+        }
         if(group==0){
-            feature();
+            if(wing)card(row(),Icon.WALL,"主题库",()->a.go(10)).setText(Palette.NAMES[Palette.WING]);
+            else feature();
             LinearLayout row=row();
             home=card(row,Icon.LAYOUT,"首页",()->{
                 boolean use=!a.prefs.getBoolean("desktop.map",false);
@@ -143,7 +172,16 @@ final class Preferences {
             });
             row=row();
             card(row,Icon.LIGHT,"切换明暗",()->{a.skins.dim();refresh();}).setText(ui.p.dim?"暗色":"亮色");
-            motion=card(row,Icon.MOTION,"动效设置",a.motion::show);
+            motion=card(wing?row():row,Icon.MOTION,"动效设置",a.motion::show);
+            if(wing){
+                card(row(),Icon.LAYOUT,"大仪表配色",()->{
+                    a.prefs.edit().putBoolean("wing.day",!a.prefs.getBoolean("wing.day",false)).apply();draw();refresh();
+                }).setText(a.prefs.getBoolean("wing.day",false)?"日间":"夜间");
+                card(row(),Icon.MOTION,"加速动效",()->{
+                    a.prefs.edit().putBoolean("wing.stars",!a.prefs.getBoolean("wing.stars",false)).apply();draw();refresh();
+                }).setText(a.prefs.getBoolean("wing.stars",false)?"单束":"多束");
+                body.setMinimumHeight(a.dp(318));
+            }
         }else if(group==1){
             LinearLayout row=row();
             map=card(row,Icon.MAP,"导航应用",a::mapPref);
@@ -193,10 +231,12 @@ final class Preferences {
         card.addView(arrow,new LinearLayout.LayoutParams(a.dp(16),a.dp(16)));
     }
     private TextView card(LinearLayout row,Icon icon,String name,Runnable task){
-        LinearLayout tile=a.box(true,0,compact?5:9);
-        ui.surface(tile,ui.paper,ui.line,16);ui.clickable(tile,task);
+        boolean wing=a.wingPage&&a.getResources().getConfiguration().screenWidthDp>=480;
+        LinearLayout tile=a.box(true,0,wing?1:compact?5:9);
+        if(!wing)ui.surface(tile,ui.paper,ui.line,16);
+        ui.clickable(tile,task);
         a.add(row,tile,1,0);
-        if(!compact){
+        if(!compact&&!wing){
             int size=a.dp(34);
             tile.addView(ui.badge(icon),new LinearLayout.LayoutParams(size,size));
         }

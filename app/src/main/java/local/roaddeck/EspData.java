@@ -9,20 +9,43 @@ import org.json.*;
 final class EspData {
     static final int NONE=Integer.MIN_VALUE, SOC=0,MV=1,CURRENT=2,TEMP=3,DELTA=4,
         RPM=5,SPEED=6,GEAR=7,POWER=8,MOTOR=9,THROTTLE=10,FAULT=11;
-    private static final int[] LOW={0,1,-300000,-60,0,0,0,0,-500000,-60,0,0};
-    private static final int[] HIGH={100,650000,300000,250,6000,65535,4000,255,500000,250,100,65535};
+    // Internal marker from an identified F400 live page only. Never accepted from HTTP.
+    private static final int REVERSE=256;
+    private static final int[] LOW={0,1,-300000,-60,0,0,0,1,-500000,-60,0,0};
+    private static final int[] HIGH={100,650000,300000,250,6000,65535,4000,254,500000,250,100,65535};
     private final int[] values=new int[12];
     private final long[] stamps=new long[12];
     final int ttl;
     EspData(int lifetime){ttl=lifetime;clear();}
     void clear(){Arrays.fill(values,NONE);}
-    boolean merge(int[] incoming,long now){
+    // A zero reading is still live. Suniu F0 and F1 never contain these fields.
+    static boolean suniuRealtime(int[] incoming){
+        return incoming!=null&&incoming.length==LOW.length&&
+            ((incoming[CURRENT]>=LOW[CURRENT]&&incoming[CURRENT]<=HIGH[CURRENT])||
+             (incoming[RPM]>=LOW[RPM]&&incoming[RPM]<=HIGH[RPM]));
+    }
+    boolean mergeController(int id,int[] incoming,long now){
+        if(incoming==null||incoming.length!=values.length)return false;
+        // A complete status page supersedes its last gear even if invalid. FarDriver,
+        // YuanQu, Suniu and Hobbywing send separate pages with independent lifetimes.
+        if(id==4||id==8||id==9||id==11||id==14||id==17||id==18)values[GEAR]=NONE;
+        // A new live page supersedes the speed from the previous page, including
+        // invalid / absent values. Separate gear and parameter pages do not.
+        if(WheelSpeed.hasDeviceSpeed(id)&&(incoming[RPM]!=NONE||id==6&&suniuRealtime(incoming))){
+            values[SPEED]=NONE;
+            values[RPM]=NONE;
+        }
+        return merge(incoming,now,id==8||id==17);
+    }
+    boolean merge(int[] incoming,long now){return merge(incoming,now,false);}
+    private boolean merge(int[] incoming,long now,boolean apt){
         boolean any=false;
         if(incoming==null||incoming.length!=values.length)return false;
         for(int i=0;i<values.length;i++){
             int v=incoming[i];
             if(v==NONE)continue;
-            if(v<LOW[i]||v>HIGH[i]){values[i]=NONE;continue;}
+            boolean reverse=apt&&i==GEAR&&v==REVERSE;
+            if(!reverse&&(v<LOW[i]||v>HIGH[i])){values[i]=NONE;continue;}
             values[i]=v;stamps[i]=now;any=true;
         }
         return any;
@@ -32,10 +55,15 @@ final class EspData {
         long age=now-stamps[i];
         return age>=0&&age<ttl?values[i]:NONE;
     }
+    DriveMode gear(long now){
+        int n=get(GEAR,now);
+        return n==REVERSE?DriveMode.R:DriveMode.level(n);
+    }
     String text(int i,long now){
         int n=get(i,now);
         if(n==NONE)return "—";
         switch(i){
+            case GEAR:return gear(now).name();
             case SOC: case THROTTLE:return n+"%";
             case TEMP: case MOTOR:return n+" °C";
             case CURRENT:return String.format(Locale.ROOT,"%.1f A",n/100.0);
@@ -81,7 +109,8 @@ final class EspData {
             boolean mph="mph".equals(unit),known=mph||"km/h".equals(unit);
             if(controllerOnline){
                 motor[RPM]=number(j.opt("controller_rpm"));
-                motor[GEAR]=number(j.opt("controller_gear"));
+                if(!j.has("controller_gear_valid")||Boolean.TRUE.equals(j.opt("controller_gear_valid")))
+                    motor[GEAR]=number(j.opt("controller_gear"));
                 motor[POWER]=number(j.opt("controller_power_w"));
                 motor[TEMP]=number(j.opt("controller_temp_c"));
                 motor[MOTOR]=number(j.opt("motor_temp_c"));

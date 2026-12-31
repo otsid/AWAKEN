@@ -198,6 +198,14 @@ final class NavScene {
             case SPORT:track();break;
             case EVA:eva();break;
             case DOOM:doom();break;
+            case WING:
+                c.drawColor(p.base);halo(442,314,243,0xbf007ab8);
+                for(int i=0;i<36;i++){
+                    Path wave=new Path();wave.moveTo(0,180+i*3);
+                    wave.cubicTo(292,112+i*5,386,387-i*2,620,111+i*3);
+                    draw(c,alpha(hot,80),1,wave);
+                }
+                break;
             case THUNDER:thunder();break;
             case RUSH:rush();break;
             default:dusk();

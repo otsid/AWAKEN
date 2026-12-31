@@ -160,9 +160,9 @@ final class ThemeGallery extends LinearLayout {
         return 0;
     }
     private boolean isCurrent(int id){return active.id==id&&!active.photo;}
-    private boolean hasOption(int id){return id==Palette.THUNDER||id==Palette.SPORT||id==Palette.DUSK||id==Palette.EVA||id==Palette.DOOM||id==Palette.RUSH;}
+    private boolean hasOption(int id){return id==Palette.WING||id==Palette.THUNDER||id==Palette.SPORT||id==Palette.DUSK||id==Palette.EVA||id==Palette.DOOM||id==Palette.RUSH;}
     private boolean special(int id,boolean hold){
-        if(id==Palette.THUNDER||id==Palette.DUSK||id==Palette.SPORT)DialPreview.show(a,id);
+        if(id==Palette.WING||id==Palette.THUNDER||id==Palette.DUSK||id==Palette.SPORT)DialPreview.show(a,id);
         else if(id==Palette.RUSH)skins.rushSettings();
         else if(id==Palette.DOOM)DoomDial.preview(a);
         else if(id==Palette.EVA){
@@ -200,6 +200,10 @@ final class ThemeGallery extends LinearLayout {
             int width=mini?230:1150;
             found=Bitmap.createBitmap(width,mini?108:540,Bitmap.Config.ARGB_8888);
             Canvas c=new Canvas(found);c.drawColor(Palette.BASE[id]);
+            if(id==Palette.WING){
+                new LightwingArt().draw(c,width,found.getHeight(),LightwingArt.demo(),false,0,false,null);
+                cache.put(id,found);return found;
+            }
             c.scale(width/460f,width/460f);c.translate(0,-27);
             if(id==Palette.MIST)MistHome.thumbnail(a,c);
             else skins.art.thumbnail(c,new Palette(id,isCurrent(id)?active.accent:0,active.dim,false));

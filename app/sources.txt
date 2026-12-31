@@ -78,6 +78,7 @@ FixPolicy.java
 Gauge.java
 DriveMode.java
 ModeBadge.java
+GearArt.java
 Guidance.java
 LibraryGrid.java
 Main.java
@@ -131,6 +132,9 @@ ThemeGallery.java
 ThemeType.java
 ThunderHome.java
 ThunderMotion.java
+LightwingArt.java
+LightwingMotion.java
+LightwingHome.java
 TireLog.java
 TirePage.java
 TopStrip.java

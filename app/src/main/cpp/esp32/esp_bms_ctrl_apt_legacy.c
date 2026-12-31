@@ -11,7 +11,7 @@
  * 字段为小端（Motexa 用 w0.e/w0.b），偏移来自 A() 的逐字段读取。 */
 
 #define ANPEI_FRAME_LEN 32U
-#define ANPEI_STREAM_CAPACITY 160U
+#define ANPEI_STREAM_CAPACITY AWAKEN_CTRL_STREAM_CAPACITY
 
 #define ANPEI_TYPE_REALTIME 0xDFU
 #define ANPEI_TYPE_IDC 0xFBU
@@ -25,10 +25,8 @@
 #define ANPEI_OFF_HISTORY_FAULT 10U
 #define ANPEI_OFF_MOTOR_TEMP 12U
 #define ANPEI_OFF_CURRENT_FAULT 19U
-#define ANPEI_OFF_GEAR 30U
 
 #define ANPEI_MOS_TEMP_OFFSET 10
-#define ANPEI_GEAR_OFFSET 2U
 
 static uint8_t s_stream[ANPEI_STREAM_CAPACITY];
 static size_t s_stream_len;
@@ -38,7 +36,6 @@ static bool s_current_valid;
 static bool s_rpm_valid;
 static bool s_controller_temp_valid;
 static bool s_motor_temp_valid;
-static bool s_gear_valid;
 static bool s_fault_valid;
 
 static uint16_t s_voltage_deci_v;
@@ -46,7 +43,6 @@ static int32_t s_current_centi_a;
 static uint16_t s_rpm;
 static int16_t s_controller_temp_c;
 static int16_t s_motor_temp_c;
-static uint8_t s_gear;
 static uint16_t s_fault_code;
 static int32_t s_power_w;
 
@@ -125,11 +121,6 @@ static void parse_realtime(const uint8_t *frame)
     s_fault_code = fault_bitmap;
     s_fault_valid = fault_bitmap != 0U;
 
-    /* 档位候选 = byte30 - 2（Motexa 标为 experimental，这里只在合理区间采信）。 */
-    const uint8_t gear_raw = frame[ANPEI_OFF_GEAR];
-    s_gear_valid = gear_raw >= ANPEI_GEAR_OFFSET && gear_raw <= (ANPEI_GEAR_OFFSET + 12U);
-    s_gear = s_gear_valid ? (uint8_t)(gear_raw - ANPEI_GEAR_OFFSET) : 0U;
-
     refresh_power();
 }
 
@@ -176,14 +167,12 @@ void esp_bms_ctrl_apt_legacy_reset(void)
     s_rpm_valid = false;
     s_controller_temp_valid = false;
     s_motor_temp_valid = false;
-    s_gear_valid = false;
     s_fault_valid = false;
     s_voltage_deci_v = 0U;
     s_current_centi_a = 0;
     s_rpm = 0U;
     s_controller_temp_c = 0;
     s_motor_temp_c = 0;
-    s_gear = 0U;
     s_fault_code = 0U;
     s_power_w = 0;
 }
@@ -233,8 +222,10 @@ void esp_bms_ctrl_apt_legacy_telemetry(esp_bms_ctrl_telemetry_t *out)
     out->controller_temp_c = s_controller_temp_c;
     out->motor_temp_valid = s_motor_temp_valid;
     out->motor_temp_c = s_motor_temp_c;
-    out->gear_valid = s_gear_valid;
-    out->gear = s_gear;
+    /* Motexa marks byte 30 - 2 as experimental, including APT Auto/AUSI.
+     * Do not publish an unverified level to the dashboard. */
+    out->gear_valid = false;
+    out->gear = 0U;
     out->fault_valid = s_fault_valid;
     out->fault_code = s_fault_code;
     out->power_valid = s_voltage_valid && s_current_valid && s_voltage_deci_v > 0U;

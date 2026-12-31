@@ -44,7 +44,7 @@ final class DeckFlight extends Drawable {
                 a.background.getViewTreeObserver().removeOnPreDrawListener(this);
                 if(ticket!=generation)return true;
                 if(!eligible()||from.isEmpty()){cancel();return true;}
-                bounds(a.mistPage?a.mist:a.gauges,to);
+                bounds(a.wingPage?a.wing:a.mistPage?a.mist:a.gauges,to);
                 if(to.isEmpty()){cancel();return true;}
                 if(row.isShown()){
                     row.setAlpha(.8f);row.animate().alpha(1).setDuration(a.motion.ms(175))

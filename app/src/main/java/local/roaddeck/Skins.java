@@ -124,7 +124,7 @@ final class Skins {
     }
     void theme(int id){
         id=Palette.resolve(id);
-        if(id==Palette.MIST)a.prefs.edit().putBoolean("dashboard.expanded",false).apply();
+        if(id==Palette.MIST||id==Palette.WING)a.prefs.edit().putBoolean("dashboard.expanded",false).apply();
         ++imageJob;a.prefs.edit().putInt("skin",id).remove("skin.accent").putBoolean("skin.photo",false).apply();
         refresh();a.go(0);
     }
@@ -302,6 +302,13 @@ final class ThemeSurface extends Drawable {
         float t=.55f,r=w-t,d=h-t;
         float cut=Math.min(Math.min(w,h)*.2f,frame?10:kind==ROW?5:7);
         rect.set(t,t,r,d);
+        if(p.id==Palette.WING){
+            float round=Math.min(h*.48f,frame?23:kind==ROW?16:19);
+            body.addRoundRect(rect,round,round,Path.Direction.CW);
+            int from=primary?Palette.mix(fill,Color.WHITE,.24f):frame?Palette.mix(p.panel,p.accent,.09f):wash(fill,p.accent,.16f);
+            shader=new LinearGradient(0,0,w*.65f,h,from,frame?p.base:fill,Shader.TileMode.CLAMP);
+            return;
+        }
         if(p.id==Palette.THUNDER){
             float bevel=Math.min(w*.09f,frame?14:cut);
             body.moveTo(t+bevel,t);body.lineTo(r,t);body.lineTo(r,d-bevel);

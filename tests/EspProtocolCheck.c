@@ -3,6 +3,9 @@
 #include "esp_fardriver_protocol.h"
 #include <assert.h>
 #include <stdio.h>
+#ifdef NDEBUG
+#error EspProtocolCheck requires assertions
+#endif
 
 // Synthetic F400-shaped responses with fixed A8 checksum bytes. No device data.
 static void check_f400(void) {
@@ -36,6 +39,24 @@ static void check_f400(void) {
     memcpy(joined, live, sizeof(live));
     memcpy(joined+sizeof(live), init, sizeof(init));
     assert(decode(id, joined, sizeof(joined), v) && v[MV]==79900);
+    // Preserve the synthetic payload sum while changing the direction and level.
+    for (int model=8;model<=17;model+=9) {
+        reset(model,NULL,0);
+        assert(!decode(model,init,sizeof(init),v));
+        live[16]=83;live[19]=0x14;
+        assert(decode(model,live,sizeof(live),v) && v[GEAR]==256);
+        live[16]=103;live[19]=0;
+        assert(decode(model,live,sizeof(live),v) && v[GEAR]==INT_MIN);
+        live[16]=36;live[18]='3';live[19]=0x12;
+        assert(decode(model,live,sizeof(live),v) && v[GEAR]==3);
+        live[16]=85;live[18]=2;
+    }
+    uint8_t legacy[32]={0xdf,[30]=5,0xda};
+    for(int model=9; model<=18; model++){
+        if(model!=9&&model!=17&&model!=18)continue;
+        reset(model,NULL,0);
+        assert(decode(model,legacy,sizeof(legacy),v) && v[GEAR]==INT_MIN);
+    }
     reset(id, NULL, 0);
     puts("APT A8: F400 init, poll, fragmented and joined frames, bad checksums and reset passed");
 }
@@ -45,13 +66,35 @@ static void sum8(uint8_t *p, size_t n) {
     for (size_t i=0; i<n-1; i++) p[n-1] += p[i];
 }
 
+static void check_gears(void) {
+    int v[COUNT];
+    uint8_t foc[16]={0xaa,0,0,0,8,[15]=0xb2};
+    reset(3,NULL,0);
+    assert(decode(3,foc,sizeof(foc),v) && v[GEAR]==1);
+    uint8_t cal[16]={0xaa,0x55,13,0x60,[8]=10,[10]=10};
+    uint8_t live[29]={0xaa,0x55,26,0x62,[27]=0x32};
+    sum8(cal,sizeof(cal));sum8(live,sizeof(live));
+    reset(4,NULL,0);
+    assert(!decode(4,live,sizeof(live),v));
+    assert(!decode(4,cal,sizeof(cal),v));
+    assert(decode(4,live,sizeof(live),v) && v[GEAR]==2);
+    live[2]=20;sum8(live,23);
+    assert(decode(4,live,23,v) && v[GEAR]==INT_MIN);
+    uint8_t status[14]={0x0a,0x55,0x10,0,0,12,0,0,4};
+    uint8_t rpm[20]={0x0a,0x55,0x10,0,0,1,20};
+    reset(16,NULL,0);
+    assert(decode(16,status,sizeof(status),v) && v[GEAR]==4);
+    assert(decode(16,rpm,sizeof(rpm),v) && v[GEAR]==INT_MIN);
+    puts("YuanQu, Lingbo calibration and short pages, Hobbywing status and RPM separation passed");
+}
+
 static void check_bluelive(void) {
     int v[COUNT];
     uint8_t blue[56] = {0x55,0xe0,2,[13]=0xfa,0x43,[17]=0x70,0x42,[21]=0x20,0xc0};
     sum8(blue,sizeof(blue));
     reset(2,NULL,0);
     assert(!decode(2,blue,15,v));
-    assert(decode(2,blue+15,41,v) && v[MV]==60000 && v[CENTI_A]==-250 && v[RPM]==500);
+    assert(decode(2,blue+15,41,v) && v[MV]==60000 && v[CENTI_A]==-250 && v[RPM]==500 && v[GEAR]==INT_MIN);
     blue[55] ^= 1;
     assert(!decode(2,blue,sizeof(blue),v));
 }
@@ -61,7 +104,7 @@ static void check_datai(void) {
     uint8_t combined[42] = {1,5,2,0,0,28,12,0,0x58,2,[35]=1,5,2,1,0,0,9};
     sum8(combined,35);
     reset(5,NULL,0);
-    assert(decode(5,combined,sizeof(combined),v) && v[MV]==60000 && v[SPEED]==120);
+    assert(decode(5,combined,sizeof(combined),v) && v[MV]==60000 && v[SPEED]==120 && v[GEAR]==INT_MIN);
     assert(!decode(5,combined+35,7,v));
     combined[38]=0;
     sum8(combined+35,7);
@@ -75,13 +118,18 @@ static void check_zhike(void) {
     assert(decode(11,buf,sizeof(buf),v) && v[CENTI_A]==0);
     assert(!decode(11,buf+67,4,v));
     assert(decode(11,buf,67,v) && v[CENTI_A]==0);
+    reset(11,NULL,0);
+    buf[45]=0x10;buf[46]=1;buf[65]=0xef;buf[66]=0xfe;
+    assert(decode(11,buf,67,v) && v[GEAR]==3);
+    buf[46]=0;buf[66]=0xff;
+    assert(decode(11,buf,67,v) && v[GEAR]==INT_MIN);
 }
 
 static void check_jiazhou(void) {
     int v[COUNT];
     uint8_t page[]={0x60,0xa4,0,9,0x98,60,15,10,40,0,41,0,2};
     reset(14,NULL,0);
-    assert(decode(14,page,sizeof(page),v) && v[POWER]==900 && v[MOTOR]==40);
+    assert(decode(14,page,sizeof(page),v) && v[POWER]==900 && v[MOTOR]==40 && v[GEAR]==2);
     page[6]=page[8]=0xc0;
     assert(decode(14,page,sizeof(page),v) && v[MV]==60000 && v[CENTI_A]==INT_MIN &&
            v[POWER]==INT_MIN && v[MOTOR]==INT_MIN);
@@ -103,7 +151,9 @@ static void check_yanxin(void) {
     int v[COUNT];
     uint8_t out[ESP_BMS_CTRL_FRAME_MAX_LEN];
     uint8_t ack[14]={0xaa,12,0,0,1,0x1f};
-    uint8_t live[46]={0xaa,44,0,0,1,1,[12]=0x58,2};
+    uint8_t live[46]={0xaa,44,0,0,1,1,[12]=0x58,2,[16]=0x78,0x50};
+    uint8_t params[12]={0xaa,10,0,0,1,5,0xdc,5,0x90,1};
+    crc_tail(params,sizeof(params));
     crc_tail(ack,sizeof(ack));
     crc_tail(live,sizeof(live));
     reset(7,(const uint8_t *)"test",4);
@@ -111,10 +161,29 @@ static void check_yanxin(void) {
     assert(!decode(7,live,sizeof(live),v));
     assert(!decode(7,ack,sizeof(ack),v));
     assert(request(7,1,false,0,out));
-    assert(decode(7,live,sizeof(live),v) && v[MV]==60000);
+    assert(decode(7,live,sizeof(live),v) && v[MV]==60000 && v[RPM]==600 && v[SPEED]==INT_MIN);
+    assert(!decode(7,params,sizeof(params),v));
+    assert(decode(7,live,sizeof(live),v) && v[RPM]==600 && v[SPEED]==540);
     assert(!decode(7,ack,sizeof(ack),v));
     reset(7,NULL,0);
     assert(!decode(7,ack,sizeof(ack),v) && !request(7,1,false,0,out));
+}
+
+static void check_fardriver_speed(void) {
+    // CRC telemetry E2 and calibration D0 (120/70-12, 1:1).
+    int v[COUNT];
+    uint8_t live[16]={0xaa,0x80,[8]=0x58,2};
+    uint8_t params[16]={0xaa,0xaf,[6]=70,12,120,0,60,0};
+    uint16_t crc=esp_fardriver_crc(live,14);
+    live[14]=crc>>8;live[15]=crc;
+    crc=esp_fardriver_crc(params,14);
+    params[14]=crc>>8;params[15]=crc;
+    reset(1,NULL,0);
+    assert(decode(1,live,16,v) && v[RPM]==600 && v[SPEED]==INT_MIN);
+    assert(!decode(1,params,16,v));
+    assert(decode(1,live,16,v) && v[RPM]==600 && v[SPEED]==534);
+    reset(1,NULL,0);
+    assert(decode(1,live,16,v) && v[SPEED]==INT_MIN);
 }
 
 static void check_auto(void) {
@@ -141,7 +210,84 @@ static void check_joined(void) {
     assert(!decode(108,pages,20,v));
 }
 
+// A BLE notification can finish one frame and contain many subsequent pages.
+// The live page at the beginning must survive even when later pages carry no RPM.
+static void check_long_notifications(void) {
+    int v[COUNT];
+    uint8_t burst[512]={0xaa,1,2,0x58,0,4,[14]=1,9};
+    const uint8_t rpm[16]={0xaa,0,0,0,0,0,0,25,[15]=0xc3};
+    for(size_t i=16;i<sizeof(burst);i+=16)memcpy(burst+i,rpm,16);
+    reset(1,NULL,0);
+    assert(!decode(1,burst,7,v));
+    assert(decode(1,burst+7,233,v) && v[MV]==60000 && v[RPM]==25);
+    assert(decode(1,burst,512,v) && v[MV]==60000 && v[RPM]==25);
+    assert(decode(1,rpm,16,v) && v[MV]==INT_MIN && v[RPM]==25);
+    uint8_t a8[39]={0xa8,1,2,0x24,1,31,31,3,38,0,241,255,76,80,0,0,85,0,2,0x12,[37]=0x2d,0x5a};
+    uint8_t params[50]={0xa8,1,2,0x22,10,42,[48]=0x95,0x8a};
+    memcpy(burst,a8,sizeof(a8));
+    for(size_t i=39;i+50<=sizeof(burst);i+=50)memcpy(burst+i,params,sizeof(params));
+    for(int id=8;id<=17;id+=9){
+        reset(id,NULL,0);
+        assert(!decode(id,burst,1,v));
+        assert(decode(id,burst+1,238,v) && v[MV]==79900 && v[RPM]==15);
+        assert(!decode(id,params,sizeof(params),v));
+    }
+    puts("FarDriver, A8 and automatic APT: long combined notifications passed");
+}
+
+static void check_suniu(void) {
+    const int id = ESP_BMS_CTRL_TYPE_SUNIU;
+    uint8_t out[ESP_BMS_CTRL_FRAME_MAX_LEN], frame[20]={0x28,16,0x93,0xf3,2,0xd0,0,30,
+        0,0,1,44,1,94,2,88,0,0,0,0x29};
+    for (size_t i=1; i<18; ++i) frame[18]^=frame[i];
+    int v[COUNT];
+    reset(id,NULL,0);
+    for (unsigned step=0;step<6;++step) {
+        size_t n=request(id,step,false,0,out);
+        if (step%3==2) assert(n==6 && out[2]==0xd3 && out[3]==0xf3);
+        else assert(n==5 && out[2]==(step%3 ? 0xe0 : 0xd0));
+    }
+    const uint8_t ack[]={0x28,1,0x55,0x54,0x29};
+    const uint8_t gear[]={0x28,6,0x93,0xf1,0,3,0,0,0x67,0x29};
+    assert(!decode(id,ack,sizeof(ack),v));
+    for (size_t i=1; i<sizeof(frame); ++i) {
+        reset(id,NULL,0);
+        assert(!decode(id,frame,i,v));
+        assert(decode(id,frame+i,sizeof(frame)-i,v));
+        assert(v[RPM]==600 && v[MV]==72000 && v[CENTI_A]==300 && v[SPEED]==INT_MIN);
+        assert(decode(id,gear,sizeof(gear),v) && v[GEAR]==3 && v[RPM]==INT_MIN);
+        assert(!decode(id,ack,sizeof(ack),v));
+    }
+    frame[18]^=1;
+    assert(!decode(id,frame,sizeof(frame),v));
+    frame[18]^=1;
+    uint8_t burst[512];
+    memcpy(burst,frame,20);
+    for (size_t i=20; i<510; i+=10) memcpy(burst+i,gear,10);
+    memcpy(burst+510,frame,2);
+    reset(id,NULL,0);
+    assert(decode(id,burst,500,v) && v[RPM]==600 && v[GEAR]==3);
+    assert(!decode(id,frame,1,v));
+    assert(decode(id,burst+1,511,v) && v[RPM]==600 && v[GEAR]==3);
+    assert(decode(id,frame+2,18,v) && v[RPM]==600 && v[GEAR]==INT_MIN);
+    // No speed without tire parameters. 1500 mm, both factors 1.0.
+    uint8_t params[]={0x28,13,0x94,0,150,5,220,0,151,8,0,0,152,8,0,0,0x29};
+    for (size_t i=1;i<15;i++) params[15]^=params[i];
+    assert(!decode(id,params,sizeof(params),v));
+    assert(decode(id,frame,sizeof(frame),v) && v[SPEED]==540);
+    assert(decode(id,gear,sizeof(gear),v) && v[SPEED]==INT_MIN);
+    frame[18]^=frame[14]^frame[15];frame[14]=frame[15]=0;
+    assert(decode(id,frame,sizeof(frame),v) && v[RPM]==0 && v[SPEED]==0);
+    reset(id,NULL,0);
+    assert(decode(id,frame,sizeof(frame),v) && v[RPM]==0 && v[SPEED]==INT_MIN);
+    puts("Suniu: startup, F3 fragments, checksum, long notifications and field expiry passed");
+}
+
 int main(void) {
+    check_suniu();
+    check_fardriver_speed();
+    check_long_notifications();
+    check_gears();
     check_bluelive();
     check_datai();
     check_zhike();
@@ -197,7 +343,8 @@ int main(void) {
     assert(decode(1, voltage+7, 9, v) && v[MV] == 60000 && v[CENTI_A] == 100);
     uint8_t rpm[16] = {0xaa, 0, 0, 0, 0, 0, 0, 25};
     rpm[15] = 0xc3;
-    assert(decode(1, rpm, 16, v) && v[MV] == INT_MIN && v[RPM] == 25);
+    assert(decode(1, rpm, 16, v) && v[MV] == INT_MIN && v[RPM] == 25 && v[GEAR]==3);
+    assert(decode(1, voltage, 16, v) && v[GEAR]==INT_MIN);
     uint8_t hbb[] = "HBB123SOC100";
     assert(decode(109, hbb, sizeof(hbb)-1, v) && v[SOC] == 100 && v[MV] == INT_MIN);
     hbb[11] = '1';

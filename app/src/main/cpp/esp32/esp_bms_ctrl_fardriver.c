@@ -5,7 +5,7 @@
 #include "esp_fardriver_protocol.h"
 
 /* FarDriver 的通知帧固定 16 字节，但 BLE 通知可能粘包/分片，这里做滑动缓冲。 */
-#define FARDRIVER_STREAM_CAPACITY 128U
+#define FARDRIVER_STREAM_CAPACITY AWAKEN_CTRL_STREAM_CAPACITY
 
 static esp_fardriver_state_t s_state;
 static uint8_t s_stream[FARDRIVER_STREAM_CAPACITY];

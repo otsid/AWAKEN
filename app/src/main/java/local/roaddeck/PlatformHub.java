@@ -59,6 +59,11 @@ final class PlatformHub {
     private final MotionGate motion=new MotionGate();
     private Location anchor;
     private long motionTime=-1;
+    private double comparisonKmh=-1;
+    long comparisonTime(){return motionTime;}
+    double comparisonSpeed(long now){
+        return running&&motionTime>=0&&now>=motionTime&&now-motionTime<=1500?comparisonKmh:-1;
+    }
     private int motionSource=-1,shownSpeed=-1;
     private void resetMotion(){
         motion.reset();motionTime=-1;motionSource=-1;shownSpeed=-1;anchor=null;
@@ -74,7 +79,7 @@ final class PlatformHub {
         int wheel=a.vehicle==null?-1:a.vehicle.wheel.display(gpsSpeed);
         int km=wheel>=0?wheel:gpsSpeed;
         PressFeedback.text(a.speed,km<0?"—":Integer.toString(km));
-        PressFeedback.text(a.status,wheel>=0?"轮速估算 · "+locationLabel:locationLabel);
+        PressFeedback.text(a.status,wheel>=0?a.vehicle.wheel.sourceLabel()+" · "+locationLabel:locationLabel);
     }
     private void reportSpeed(FixPolicy.Sample sample,Location fix,long now){
         if(!sample.speed(now,fix.hasSpeed(),fix.getSpeed())){
@@ -86,6 +91,7 @@ final class PlatformHub {
             float error=fix.hasSpeedAccuracy()?fix.getSpeedAccuracyMetersPerSecond():Float.NaN;
             float delta=anchor==null?0:fix.distanceTo(anchor);
             shownSpeed=motion.observe(sample.time,fix.getSpeed(),error,fix.getAccuracy(),delta);
+            comparisonKmh=fix.isFromMockProvider()||shownSpeed<0?-1:fix.getSpeed()*3.6;
             if(motion.replaceAnchor())anchor=new Location(fix);
             if(a.vehicle!=null&&motion.moving()&&!fix.isFromMockProvider())
                 a.vehicle.wheel.gps(now,sample.time,fix.getSpeed(),fix.getAccuracy(),

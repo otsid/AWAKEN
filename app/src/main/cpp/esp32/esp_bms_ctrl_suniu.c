@@ -44,7 +44,7 @@
 #define SUNIU_CMD_OFFSET 2U
 #define SUNIU_SUB_OFFSET 3U
 #define SUNIU_FRAME_EXTRA 4U /* 长度字节之外的固定开销：'('、len、...、xor、')' */
-#define SUNIU_STREAM_CAPACITY 256U /* 覆盖 MTU 512 的通知整包（12 帧 × 20B） */
+#define SUNIU_STREAM_CAPACITY AWAKEN_CTRL_STREAM_CAPACITY
 #define SUNIU_TEMP_RAW_MIN (-500) /* -50.0 °C */
 #define SUNIU_TEMP_RAW_MAX 2000   /* 200.0 °C */
 #define SUNIU_THROTTLE_RAW_MAX 1000U
@@ -167,7 +167,8 @@ static void suniu_refresh_derived(void)
     value = (value * 600U) / 1000000U;
     value = (value * (uint64_t)s_state.tire_correction_raw) / SUNIU_FACTOR_SCALE;
     value = (value * (uint64_t)s_state.transmission_ratio_raw) / SUNIU_FACTOR_SCALE;
-    if (value == 0U || value > UINT16_MAX) {
+    // With valid parameters, a stopped motor is an explicit zero speed.
+    if ((value == 0U && s_state.rpm != 0U) || value > UINT16_MAX) {
         return;
     }
     s_state.speed_deci_kmh = (uint16_t)value;

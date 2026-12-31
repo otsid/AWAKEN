@@ -13,6 +13,11 @@ extern "C" {
  * 帧结构与字段偏移来自 Motexa 2.7.0 的控制器适配器实现（见 docs/protocols 基线文档）。 */
 
 #define ESP_BMS_CTRL_FRAME_MAX_LEN 128U
+/* Android delivers up to 512 bytes in one callback. Also retain a partial
+ * inbound frame (including Jiazhou's 4-byte envelope + 192-byte payload).
+ * This is a stream bound only. Do not increase any protocol's frame limit. */
+#define AWAKEN_BLE_NOTIFICATION_MAX 512U
+#define AWAKEN_CTRL_STREAM_CAPACITY (AWAKEN_BLE_NOTIFICATION_MAX + 256U)
 #define ESP_BMS_CTRL_UUID128_LEN 16U
 
 typedef enum {
@@ -45,6 +50,7 @@ typedef struct {
     bool rpm_valid;
     bool speed_valid;
     bool gear_valid;
+    bool gear_reverse; /* Only for an explicitly reported reverse state. */
     bool current_valid;
     bool power_valid;
     bool voltage_valid;

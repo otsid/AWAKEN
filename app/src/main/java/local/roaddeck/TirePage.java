@@ -234,7 +234,10 @@ final class TirePage {
         boolean dashboard=a.screen==0&&center.showTires();
         if(center.foreground&&(a.visible&&(onCard||dashboard)
                 ||a.casting()&&center.imports.zeehoPrimary()&&center.imports.autoEnabled()))maybeAutoSync(now);
-        TireLog.Sample current=onCard||dashboard?TireLog.choose(cloudSample,log.latest(now),now):null;
+        // Secondary Lightwing pages keep the pressure strip visible. Reuse fresh
+        // readings without triggering any additional cloud requests on page changes.
+        boolean stripVisible=a.wingPage&&center.showTires();
+        TireLog.Sample current=onCard||dashboard||stripVisible?TireLog.choose(cloudSample,log.latest(now),now):null;
         boolean cloud=current!=null&&current==cloudSample;
         boolean changed=current!=shown;
         if(changed){

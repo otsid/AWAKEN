@@ -15,6 +15,74 @@ public final class EspDataCheck {
     private static void reject(String s){
         try{response(s);throw new AssertionError();}catch(Exception expected){}
     }
+    private static void channels(){
+        UUID other=EspModel.uuid("180f");
+        for(int page=0;page<2;page++)for(EspModel m:EspModel.list(page)){
+            assert !m.acceptsService(null)&&!m.acceptsService(other);
+            if(m.id==0||m.id==109){
+                assert !m.acceptsService(EspModel.uuid("ffe0"));
+                continue;
+            }
+            if(m.service==null){
+                assert page==1;
+                for(String svc:new String[]{"ffe0","fff0","ff00","ffe5","6e400001-b5a3-f393-e0a9-e50e24dcca9e"})
+                    assert m.acceptsService(EspModel.uuid(svc));
+            }else assert m.acceptsService(m.service);
+            UUID rx=m.notify==null?EspModel.uuid("ffe1"):m.notify;
+            UUID tx=m.write==null?EspModel.uuid("ffe2"):m.write;
+            assert m.acceptsNotify(rx,true,true)&&!m.acceptsNotify(rx,false,true)&&!m.acceptsNotify(rx,true,false);
+            assert m.acceptsWrite(tx,true,false)&&!m.acceptsWrite(tx,false,false);
+            assert m.acceptsWrite(tx,false,true)==(m.id!=107);
+            if(m.notify!=null)assert !m.acceptsNotify(other,true,true);
+            if(m.write!=null)assert !m.acceptsWrite(other,true,true);
+            EspModel.Channels<Object> c=new EspModel.Channels<>(m);
+            Object r=new Object(),w=rx.equals(tx)?r:new Object();
+            UUID svc=m.service==null?EspModel.uuid("ffe0"):m.service;
+            c.offer(svc,r,rx,true,w,tx,true);
+            assert c.unique()&&c.rx==r&&c.tx==w;
+            c.offer(svc,r,rx,true,w,tx,true);
+            assert !c.unique();
+        }
+        assert !EspModel.HOTSPOT.acceptsService(EspModel.uuid("ffe0"));
+    }
+    private static void suniuChannels(){
+        EspModel model=EspModel.find(1,6);
+        int[] values=new int[12];
+        Arrays.fill(values,EspData.NONE);
+        values[EspData.GEAR]=3;
+        assert !EspData.suniuRealtime(values);
+        values[EspData.CURRENT]=500000;
+        assert !EspData.suniuRealtime(values);
+        values[EspData.CURRENT]=0;
+        assert EspData.suniuRealtime(values);
+        values[EspData.CURRENT]=EspData.NONE;
+        values[EspData.RPM]=0;
+        assert EspData.suniuRealtime(values);
+        String nus="-b5a3-f393-e0a9-e50e24dcca9e";
+        for(String[] profile:new String[][]{{"ffe0","ffe1","ffe2"},{"fff0","fff1","fff2"},
+                {"ffe0","ffec","ffec"},{"6e400001"+nus,"6e400003"+nus,"6e400002"+nus}}){
+            UUID svc=EspModel.uuid(profile[0]),rx=EspModel.uuid(profile[1]),tx=EspModel.uuid(profile[2]);
+            Object input=new Object(),output=rx.equals(tx)?input:new Object();
+            for(boolean reverse:new boolean[]{false,true}){
+                EspModel.Channels<Object> c=new EspModel.Channels<>(model);
+                if(reverse)c.offer(svc,input,rx,true,output,tx,true);
+                c.offer(svc,input,rx,true,new Object(),EspModel.uuid("fffd"),true);
+                if(!reverse)c.offer(svc,input,rx,true,output,tx,true);
+                assert c.unique()&&c.rx==input&&c.tx==output&&!c.aptPair()&&!c.dualWrite():profile[0];
+                c.offer(svc,input,rx,true,output,tx,true);
+                assert !c.unique();
+            }
+        }
+        UUID ffe0=EspModel.uuid("ffe0"),ffe1=EspModel.uuid("ffe1"),ffe2=EspModel.uuid("ffe2");
+        Object rx=new Object();
+        for(int id:new int[]{5,6,7}){
+            EspModel.Channels<Object> c=new EspModel.Channels<>(EspModel.find(1,id));
+            c.offer(ffe0,rx,ffe1,true,rx,ffe1,true);
+            assert c.unique();
+            c.offer(ffe0,rx,ffe1,true,new Object(),ffe2,true);
+            assert !c.unique(); // Both the shared and split serial layouts are plausible.
+        }
+    }
     private static void zhikeChannels(){
         UUID service=EspModel.uuid("ffe0"),rx=EspModel.uuid("ffe1"),tx=EspModel.uuid("ffe2");
         EspModel zhike=EspModel.find(1,11);
@@ -56,8 +124,64 @@ public final class EspDataCheck {
             assert !p.unique()&&!p.aptPair();
         }
     }
+    private static void gears()throws Exception{
+        EspData data=new EspData(6000);
+        int[] page=new int[12];Arrays.fill(page,EspData.NONE);
+        page[EspData.RPM]=800;
+        for(EspModel model:EspModel.MOTORS){
+            if(model.id==0)continue; // Dedicated F400 is exercised in AptCaptureCheck.
+            data.clear();
+            page[EspData.GEAR]=EspData.NONE;
+            assert data.mergeController(model.id,page,50);
+            assert data.gear(50)==DriveMode.MISSING&&"—".equals(data.text(EspData.GEAR,50));
+            for(int n=1;n<=4;n++){
+                page[EspData.GEAR]=n;
+                assert data.mergeController(model.id,page,100);
+                String label=new String[]{"","ECO","STREET","SPORT","4"}[n];
+                assert data.text(EspData.GEAR,101).equals(label)&&data.gear(101)==DriveMode.level(n);
+            }
+            page[EspData.GEAR]=EspData.NONE;
+            assert data.mergeController(model.id,page,5000);
+            boolean complete=Arrays.asList(4,8,9,11,14,17,18).contains(model.id);
+            assert data.gear(6099)==(complete?DriveMode.MISSING:DriveMode.level(4));
+            assert data.gear(6100)==DriveMode.MISSING;
+            for(int n:new int[]{0,255,-1,256,257}){
+                page[EspData.GEAR]=n;
+                assert data.mergeController(model.id,page,6200);
+                boolean reverse=(model.id==8||model.id==17)&&n==256;
+                assert data.gear(6200)==(reverse?DriveMode.R:DriveMode.MISSING);
+            }
+        }
+        String key="\"controller_gear\":3";
+        String hub=STATUS.replace("\"version\"",key+",\"version\"");
+        data=new EspData(4000);
+        assert data.merge(new EspData.Snapshot(hub).motor,10);
+        assert data.gear(4009)==DriveMode.SPORT&&data.gear(4010)==DriveMode.MISSING;
+        data.clear();assert data.gear(11)==DriveMode.MISSING;
+        for(String bad:new String[]{STATUS,hub.replace("true","false"),hub.replace(key,key+",\"controller_gear_valid\":false"),
+                hub.replace(key,"\"controller_gear\":256"),hub.replace(key,"\"controller_gear\":1.5")}){
+            data.clear();data.merge(new EspData.Snapshot(bad).motor,100);
+            assert data.gear(100)==DriveMode.MISSING;
+        }
+        System.out.println("Controller modes: all extension inputs, hotspot, full vs partial pages, reverse and expiry passed.");
+    }
     public static void main(String[] args)throws Exception{
-        aptChannels(8);aptChannels(17);zhikeChannels();
+        gears();
+        for(int model:new int[]{1,5,6,7}){
+            EspData data=new EspData(6000);
+            int[] page=new int[12];Arrays.fill(page,EspData.NONE);
+            page[EspData.RPM]=600;page[EspData.SPEED]=509;
+            assert data.mergeController(model,page,100);
+            Arrays.fill(page,EspData.NONE);page[EspData.GEAR]=2;
+            assert data.mergeController(model,page,900);
+            assert data.stamp(EspData.SPEED)==100;
+            page[EspData.RPM]=0;
+            assert data.mergeController(model,page,1000);
+            assert data.get(EspData.SPEED,1001)==EspData.NONE&&data.get(EspData.RPM,1001)==0;
+            page[EspData.SPEED]=0;
+            assert data.mergeController(model,page,1010)&&data.get(EspData.SPEED,1010)==0;
+        }
+        channels();aptChannels(8);aptChannels(17);zhikeChannels();suniuChannels();
         assert EspModel.BOARDS.length==11&&EspModel.MOTORS.length==19;
         for(int i=0;i<2;i++){
             Set<Integer> ids=new HashSet<>();
@@ -98,6 +222,6 @@ public final class EspDataCheck {
         reject(http.replace("OK\r\n","OK\r\nTransfer-Encoding: chunked\r\n"));
         AntStatus ext=AntStatus.external(1,80,60000,-1234);
         assert ext.magnitudeOnly&&Double.isNaN(ext.watts)&&ext.displayWatts==740;
-        System.out.println("ESP32 status, profiles, units, fail-closed parsing and expiry passed.");
+        System.out.println("ESP32 status, BLE service and channel filters, profiles, units, fail-closed parsing and expiry passed.");
     }
 }

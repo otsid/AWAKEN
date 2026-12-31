@@ -60,7 +60,11 @@ final class LibraryGrid {
     }
     // Share the current page across quick tab switches. Requery after returning
     // from another app and bound staleness for package changes while foreground.
+    private boolean wingGrid;
     void show(){
+        if(wingGrid!=a.wingPage){
+            wingGrid=a.wingPage;a.paint(root,wingGrid?0:Main.PANEL,22);invalidateIndex();root.removeAllViews();
+        }
         if(!a.dashboardActive()||pending!=null)return;
         if(!stale&&android.os.SystemClock.uptimeMillis()-loadedAt<30000)return;
         if(root.getChildCount()==0)a.add(root,a.label("正在加载应用…",16,Main.SOFT),1,0);
@@ -209,20 +213,31 @@ final class LibraryGrid {
         int cols=columns();
         int n=cols*rows();page=ShellPolicy.limit(page,ids.size(),n);
         int pages=Math.max(1,(ids.size()+n-1)/n);
-        LinearLayout head=a.box(true,0,0);a.add(root,head,0,rows()==1?38:48);
+        LinearLayout head=a.box(true,0,0);a.add(root,head,0,wingGrid?39:rows()==1?38:48);
+        if(wingGrid&&cols>3){
+            TextView caption=a.label("应用",23,Main.WHITE);a.skins.font(caption,1);
+            a.add(head,caption,1.1f,0);
+        }
         String[] labels=cols<=3?new String[]{"全部","常用","最近"}:new String[]{"全部应用","常用","最近打开"};
         for(int i=0;i<3;i++){
             int ix=i;boolean active=i==mode;
             TextView t=a.button(labels[i],active?Main.MINT:0x14ffffff,active?Main.INK:Main.WHITE,v->{mode=ix;page=0;draw();});
-            if(a.skins.colors.id==Palette.THUNDER)a.skins.font(t,active?1:0);
+            if(a.skins.colors.id==Palette.THUNDER||a.skins.colors.id==Palette.WING)a.skins.font(t,active?1:0);
+            if(wingGrid){
+                a.paint(t,active?0x2257dce6:0,14);a.skins.text(t,active?Main.MINT:Main.SOFT);
+                t.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,2);
+            }
             t.setSelected(active);a.add(head,t,1,0);
         }
-        if(cols>=5)a.add(head,a.label("长按固定",13,Main.SOFT),.9f,0);
+        if(cols>=5&&!wingGrid)a.add(head,a.label("长按固定",13,Main.SOFT),.9f,0);
         TextView prev=a.button("‹",0x12ffffff,Main.WHITE,null);
         TextView next=a.button("›",0x12ffffff,Main.WHITE,null);
         TextView counter=a.label("",14,Main.SOFT);
         prev.setContentDescription("上一页");next.setContentDescription("下一页");
-        if(a.skins.colors.id==Palette.THUNDER){
+        if(a.skins.colors.id==Palette.WING){
+            counter.setTextColor(a.skins.colors.accent);
+            a.paint(prev,0,12);a.paint(next,0,12);prev.setText("‹");next.setText("›");
+        }else if(a.skins.colors.id==Palette.THUNDER){
             counter.setTextColor(a.skins.colors.accent);
             prev.setText("❮");next.setText("❯");
         }
@@ -387,6 +402,13 @@ final class LibraryGrid {
                         if(v.getPaddingTop()!=pad)v.setPadding(a.dp(3),pad,a.dp(3),pad);
                     });
                 }
+                if(wingGrid){
+                    a.paint(tile,0,12);
+                    tile.setIncludeFontPadding(false);tile.setGravity(Gravity.CENTER);
+                    tile.setPadding(0,0,0,0);
+                    a.skins.font(tile,starred?1:0);
+                    tile.setCompoundDrawablePadding(a.dp(5));
+                }
                 tile.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 tile.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,2);
                 Drawable icon=catalogue.cached(key);
@@ -407,10 +429,21 @@ final class LibraryGrid {
         fitIcon(tile,icon,tile.getHeight());
     }
     private void fitIcon(TextView tile,Drawable icon,int height){
-        int size=height<=0?a.dp(30):Math.min(a.dp(30),Math.max(0,height-a.dp(23)));
+        int size=height<=0?a.dp(30):Math.min(a.dp(wingGrid?56:30),Math.max(0,height-a.dp(23)));
         if(size<a.dp(12))size=0;
         if(size==0){if(tile.getCompoundDrawables()[1]!=null)tile.setCompoundDrawables(null,null,null,null);return;}
-        if(tile.getCompoundDrawables()[1]==icon&&icon.getBounds().width()==size)return;
+        Drawable previous=tile.getCompoundDrawables()[1];
+        if(previous==icon&&icon.getBounds().width()==size)return;
+        if(wingGrid&&previous instanceof android.graphics.drawable.LayerDrawable&&previous.getBounds().width()==size
+            &&((android.graphics.drawable.LayerDrawable)previous).getDrawable(1)==icon)return;
+        if(wingGrid){
+            android.graphics.drawable.GradientDrawable plate=new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xff193949,0xff0a1725});
+            plate.setCornerRadius(size*.28f);plate.setStroke(Math.max(1,a.dp(1)/2),0x5557dce6);
+            android.graphics.drawable.LayerDrawable pack=new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{plate,icon});
+            int gap=size/7;pack.setLayerInset(1,gap,gap,gap,gap);icon=pack;
+        }
         icon.setBounds(0,0,size,size);
         tile.setCompoundDrawables(null,icon,null,null);tile.setCompoundDrawablePadding(a.dp(4));
     }

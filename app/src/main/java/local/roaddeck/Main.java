@@ -36,6 +36,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
  }
  Weather weather;
  MistHome mist; boolean mistPage;
+ LightwingHome wing; boolean wingPage;
  ThunderHome thunder; boolean thunderPage;
  DriveMode lastGear;
  DeckMotion motion;
@@ -49,8 +50,8 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   MotionEvent cancel=MotionEvent.obtain(e);cancel.setAction(MotionEvent.ACTION_CANCEL);
   try{super.dispatchTouchEvent(cancel);}finally{cancel.recycle();}
  }
- View navItem(int index){return thunderPage?thunder.tab(index):mistPage?mist.tabView(index):tabs[index].view;}
- View motionContent(){return mistPage?mist.content:pageContainer;}
+ View navItem(int index){return wingPage?wing.nav(index):thunderPage?thunder.tab(index):mistPage?mist.tabView(index):tabs[index].view;}
+ View motionContent(){return mistPage?mist.content:wingPage&&screen!=0?wing.content:pageContainer;}
  void returnFromSwipe(){go(screen==10||screen==12?5:screen==gridDestination?4:0);}
 
  int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
@@ -97,6 +98,17 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
     view.setPadding(0,0,0,0);
     roadMap.previewInsets(l,top,r,bottom);
    }else if(guidanceLayout)view.setPadding(l,top,r,bottom);
+   else if(wingPage){
+    if(middle){
+     int left=LightwingMotion.cameraInset(view.getWidth(),l,60);
+     int right=LightwingMotion.cameraInset(view.getWidth(),r,44);
+     wing.safeContent(l-left,r-right);
+     l=left;r=right;
+    }else{
+     wing.safeContent(0,0);
+    }
+    view.setPadding(l,top,r,bottom);
+   }
    else if(mistPage||thunderPage){
     if(!isInMultiWindowMode()&&(mistPage||middle)){
      if(middle&&l>0)dialCamera.set(camera);
@@ -195,12 +207,13 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   roadMap=new RoadMap(this);
   mapHeader=head;mapBar=bar;mapMusic=music;
   gestures=new DeckGesture(this);
-  java.util.function.BooleanSupplier homeExpanded=()->(compact&&!stack&&skins.colors.id!=Palette.MIST&&skins.colors.id!=Palette.THUNDER)||prefs.getBoolean("dashboard.expanded",false);
+  java.util.function.BooleanSupplier homeExpanded=()->(compact&&!stack&&skins.colors.id!=Palette.MIST&&skins.colors.id!=Palette.THUNDER&&skins.colors.id!=Palette.WING)||prefs.getBoolean("dashboard.expanded",false);
   java.util.function.IntConsumer showPage=i->{
    if(screen==1&&roadMap.driving()){roadMap.confirmStop();return;}
    gestures.cancel();
    motion.flight.capture(screen,i);
    if(screen==1){expandMap(false);roadMap.pause();}
+   if(wingPage)wing.detachMap();
    boolean embedded=i==1&&useEmbeddedMap();
    if(screen==4&&i!=4)apps.leave();
    settings.cast.pageChanging(i);
@@ -215,6 +228,8 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
    motion.before(i,expanded,gauges,vehicleRail,music);
    boolean useMist=skins.colors.id==Palette.MIST&&!skins.colors.photo;
    boolean bolt=home&&skins.colors.id==Palette.THUNDER&&!skins.colors.photo;
+   boolean wings=skins.colors.id==Palette.WING&&!skins.colors.photo&&(home||i==1||i==2||i==4||i==5||i==10||i==12);
+   if(wings&&wing==null)wing=new LightwingHome(this,vehicleRail,header);
    if(bolt&&thunder==null)thunder=new ThunderHome(this,vehicleRail,header.thunderBattery);
    if(bolt&&thunderPage){
     thunder.page(expanded,lastGear);vehicleRail.mode(expanded);vehicle.update();return;
@@ -228,12 +243,13 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
    if(useMist&&mist==null)mist=new MistHome(this,vehicleRail,header.mistBattery);
    if(!useMist||!mistPage)stage.removeAllViews();
    if(mist!=null)mist.content.removeAllViews();
-   LinearLayout row=useMist?mist.content:stage;
-   if(mistPage!=useMist||thunderPage!=bolt){
+   LinearLayout row=useMist?mist.content:wings&&!home?wing.content:stage;
+   if(mistPage!=useMist||thunderPage!=bolt||wingPage!=wings){
+    wingPage=wings;
     thunderPage=bolt;
     mistPage=useMist;
-    head.setVisibility(useMist||bolt?View.GONE:View.VISIBLE);bar.setVisibility(useMist||bolt?View.GONE:View.VISIBLE);
-    int gap=useMist||bolt?0:dp(4);
+    head.setVisibility(useMist||bolt||wings?View.GONE:View.VISIBLE);bar.setVisibility(useMist||bolt||wings?View.GONE:View.VISIBLE);
+    int gap=useMist||bolt||wings?0:dp(4);
     LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)stage.getLayoutParams();
     lp.setMargins(gap,gap,gap,gap);stage.setLayoutParams(lp);root.requestApplyInsets();
    }
@@ -252,19 +268,24 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
    int railHeight=dp(tightHome?43:expanded&&ThemeCluster.supports(skins.colors.id)?50:expanded?56:52);
    if(railHeight!=telemetry.height){telemetry.height=railHeight;vehicleRail.setLayoutParams(telemetry);}
    vehicleRail.setVisibility(home?View.VISIBLE:View.GONE);
-   if(home)vehicle.update();
+   if(home||wings)vehicle.update();
    LinearLayout.LayoutParams navParams=(LinearLayout.LayoutParams)bar.getLayoutParams();
    int navHeight=dp(ShellPolicy.dock(windowHeight,home));
    if(navHeight!=navParams.height){navParams.height=navHeight;bar.setLayoutParams(navParams);}
    sound.dashboard(home&&!expanded,tightHome);
    gauges.enlarge(home);gauges.expanded(expanded);
-   if(!useMist)motion.select(i,bolt?thunder:bar);
+   if(!useMist)motion.select(i,wings?wing:bolt?thunder:bar);
    if(!useMist||tabs[0].palette==null)selectTabs();
-   boolean stacked=home&&stack&&!useMist&&!bolt&&!expanded;
+   boolean stacked=home&&stack&&!useMist&&!bolt&&!wings&&!expanded;
    stage.setOrientation(stacked?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+   if(wings){
+    stage.addView(wing,new LinearLayout.LayoutParams(-1,-1));
+    wing.page(expanded,embedded);
+   }
    switch(i){
     case 0:
      sound.layout();rail.removeAllViews();
+     if(wings)break;
      if(useMist){mist.refresh();break;}
      if(bolt){
       stage.addView(thunder,new LinearLayout.LayoutParams(-1,-1));
@@ -301,7 +322,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
     case 1:
      if(embedded){
       add(row,roadMap.page,1.68f,0);
-      if(!compact){sound.layout();add(row,music,1,0);}
+      if(!compact&&!wings){sound.layout();add(row,music,1,0);}
       if(dashboardActive())roadMap.activate();
      }else{
       navPage.enter();add(row,navPage,1,0);
@@ -443,6 +464,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
  private TopStrip header;
  void gearIndicator(DriveMode code){
   lastGear=code;gauges.gear(code);
+  if(wingPage)wing.refresh();
   if(thunderPage)thunder.gear(code);
   if(mist!=null)mist.gear(code);
  }
@@ -459,7 +481,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   boolean changed=edgePreview!=preview;
   guidanceLayout=guidance;edgePreview=preview;
   for(View v:new View[]{pageContainer,roadMap.page}){
-   int gap=active||(v==pageContainer&&mistPage)?0:dp(4);
+   int gap=active||(v==pageContainer&&(mistPage||wingPage))?0:dp(4);
    LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)v.getLayoutParams();
    if(lp!=null){lp.setMargins(gap,gap,gap,gap);v.setLayoutParams(lp);}
   }
@@ -482,7 +504,8 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   guidanceInsets(full);
   fullMap=full;
   int display=full?View.GONE:View.VISIBLE;
-  mapHeader.setVisibility(mistPage?View.GONE:display);mapBar.setVisibility(mistPage?View.GONE:display);mapMusic.setVisibility(display);
+  mapHeader.setVisibility(mistPage||wingPage?View.GONE:display);mapBar.setVisibility(mistPage||wingPage?View.GONE:display);mapMusic.setVisibility(display);
+  if(wingPage)wing.fullMap(full);
   if(mistPage)mist.fullMap(full);
   roadMap.layoutChanged(full);
  }
@@ -510,10 +533,12 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   }
  }
  int castDockTop(){
+  if(wingPage)return pageContainer.getTop()+LightwingMotion.y(LightwingMotion.DOCK,wing.getHeight());
   if(thunderPage)return pageContainer.getTop()+thunder.getHeight()*620/720;
   return mapBar!=null&&mapBar.isShown()?mapBar.getTop():-1;
  }
  View castTarget(int focus){
+  if(wingPage)return wing.focus(focus);
   if(CastMenu.homeTile(focus)!=null)return navItem(CastMenu.tabIndex(focus));
   if(thunderPage)return thunder.castTarget(focus);
   if(mistPage)return mist.castTarget(focus);
@@ -544,7 +569,13 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   if(screen!=0)go(0);else if(!desktop.isHome())finish();
  }
  @Override public void onBackPressed(){back();}
- Bitmap vinyl(){Bitmap b=Bitmap.createBitmap(400,400,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);Paint p=new Paint(1);p.setShader(new LinearGradient(0,0,400,400,skins.colors.accent,Palette.alpha(skins.colors.panel,255),Shader.TileMode.CLAMP));c.drawPaint(p);p.setShader(null);p.setColor(0xff111725);c.drawCircle(200,200,164,p);p.setStyle(Paint.Style.STROKE);p.setColor(0xff3e5052);p.setStrokeWidth(2);for(int r=72;r<160;r+=9)c.drawCircle(200,200,r,p);p.setStyle(Paint.Style.FILL);p.setColor(skins.colors.accent);c.drawCircle(200,200,55,p);p.setColor(BG);c.drawCircle(200,200,12,p);return b;}
+ private Bitmap wingRecord;
+ Bitmap vinyl(){
+  if(skins.colors.id==Palette.WING&&!skins.colors.photo){
+   if(wingRecord==null)wingRecord=LightwingArt.record();
+   return wingRecord;
+  }
+  Bitmap b=Bitmap.createBitmap(400,400,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);Paint p=new Paint(1);p.setShader(new LinearGradient(0,0,400,400,skins.colors.accent,Palette.alpha(skins.colors.panel,255),Shader.TileMode.CLAMP));c.drawPaint(p);p.setShader(null);p.setColor(0xff111725);c.drawCircle(200,200,164,p);p.setStyle(Paint.Style.STROKE);p.setColor(0xff3e5052);p.setStrokeWidth(2);for(int r=72;r<160;r+=9)c.drawCircle(200,200,r,p);p.setStyle(Paint.Style.FILL);p.setColor(skins.colors.accent);c.drawCircle(200,200,55,p);p.setColor(BG);c.drawCircle(200,200,12,p);return b;}
  RoadMap roadMap;int transientMap=-1;
  private NavPage navPage;
  Directions.Mode travelMode(){return Directions.Mode.saved(prefs.getString("navigation.mode",null));}
@@ -716,6 +747,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   }
   if(gauges!=null)gauges.changed();
   if(navPage!=null)navPage.updateGuide();
+  if(wingPage)wing.refresh();
   if(thunderPage)thunder.invalidate();
   if(mistPage&&mist!=null)mist.refresh();
  }
@@ -798,7 +830,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   public void run(){
    if(!dashboardActive())return;
    if(visible){weather.tick();Guidance.tick();}
-   vehicle.checkRadio();gauges.sample();sound.update();vehicle.update();if(mistPage)mist.refresh();if(thunderPage)thunder.refresh();timer.postDelayed(this,1200);
+   vehicle.checkRadio();gauges.sample();sound.update();vehicle.update();if(mistPage)mist.refresh();if(thunderPage)thunder.refresh();if(wingPage)wing.refresh();timer.postDelayed(this,1200);
   }
  };
  @Override protected void onStop(){
