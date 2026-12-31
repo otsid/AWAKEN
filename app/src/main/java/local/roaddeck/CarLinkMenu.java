@@ -194,6 +194,7 @@ final class CarLinkMenu extends LinearLayout {
         if((action==null)==(onConflict==null))return;
         onConflict=action;
         next.setOnClickListener(action==null?null:v->action.run());
+        PressFeedback.attach(next,action!=null);
         next.setClickable(action!=null);next.setFocusable(action!=null);
         next.setFilterTouchesWhenObscured(true);
         next.setTextColor(action==null?ui.muted:ui.accent);

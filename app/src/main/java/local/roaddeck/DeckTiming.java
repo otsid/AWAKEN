@@ -70,11 +70,11 @@ final class DeckTiming {
     static boolean allowed(boolean master,boolean low,boolean casting,int mode){
         return master&&!low&&(!casting||mode!=2);
     }
-    enum Dial {OFF,ACCELERATION,FULL}
-    // Smart casting keeps short speed-driven feedback, without animating an idle dial.
+    enum Dial {OFF,SMART,FULL}
+    // Smart casting reduces the strand count without stopping the dial clock.
     static Dial dial(boolean master,boolean low,boolean theme,int style,boolean casting,int mode){
         if(!allowed(master,low,casting,mode)||!theme||style==0)return Dial.OFF;
-        return casting&&mode==0?Dial.ACCELERATION:Dial.FULL;
+        return casting&&mode==0?Dial.SMART:Dial.FULL;
     }
     static float mix(float a,float b,float t){return a+(b-a)*Math.max(0,Math.min(1,t));}
     static float ease(long age,int ms){

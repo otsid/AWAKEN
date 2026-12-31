@@ -252,7 +252,7 @@ final class Skins {
     View gallery(){return new ThemeGallery(a,this);}
     void toggleMotion(){
         a.prefs.edit().putBoolean("skin.motion",!motion).apply();select();
-        if(!motion)a.motion.finish();
+        if(!motion)a.motion.finish();else a.motion.refreshDial();
     }
     void toggleTrail(){
         a.prefs.edit().putBoolean("skin.trail."+colors.id,!showTrail).apply();
@@ -436,12 +436,6 @@ final class ThemeSurface extends Drawable {
             ink.setStrokeCap(Paint.Cap.BUTT);
         }
         c.restore();
-    }
-    void pressed(Canvas c,float amount){
-        c.save();c.translate(getBounds().left,getBounds().top);c.scale(density,density);
-        ink.setShader(null);ink.setStyle(Paint.Style.FILL);
-        ink.setColor(Palette.alpha(primary?p.ink:p.accent,Math.round(amount*(primary?34:47))));
-        c.drawPath(body,ink);c.restore();
     }
     @Override public void getOutline(Outline o){
         Rect b=getBounds();

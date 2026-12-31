@@ -67,7 +67,7 @@ final class BluetoothPanel extends MotionDialog {
         TextView desc=label("",13,Main.SOFT);desc.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
         a.add(row,desc,1.45f,0);
         a.add(row,label("›",20,Main.MINT),0,12);
-        row.setFocusable(true);row.setForeground(PressFeedback.newLayer());
+        row.setFocusable(true);PressFeedback.attach(row);
         row.setOnClickListener(v->{
             if(!acceptsInput()||!a.visible||a.roadMap.driving())return;
             dismiss();a.vehicle.openMetric(which);
@@ -118,7 +118,7 @@ final class BluetoothPanel extends MotionDialog {
         a.add(tabs,paired,1,0);a.add(tabs,nearby,1,0);a.add(tabs,scan,.85f,0);
         hint=label("",13,Main.SOFT);a.add(right,hint,0,24);
         list=new ListView(a);list.setDivider(new ColorDrawable(0x1affffff));list.setDividerHeight(Math.max(1,dp(1)/2));
-        list.setSelector(new ColorDrawable(Palette.alpha(theme.accent,35)));
+        list.setSelector(new ColorDrawable(android.graphics.Color.TRANSPARENT));
         list.setAdapter(new BaseAdapter(){
             public int getCount(){return labels.size();}
             public Object getItem(int i){return rows.get(i);}

@@ -326,7 +326,7 @@ final class DashboardArt {
             if(a.skins==null||a.speed==null)return;
             Palette p=a.skins.colors;
             long now=android.os.SystemClock.uptimeMillis();
-            boolean animate=PressFeedback.enabled(this);
+            boolean animate=PressFeedback.themed(this);
             boolean moving=to>0;
             float phase=animate&&!moving?(now%9000)/9000f:0;
             a.skins.art.correction=DialTextFit.correction(getWidth()/416f,getHeight()/168f);

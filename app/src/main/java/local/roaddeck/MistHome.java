@@ -7,9 +7,6 @@ import android.text.TextUtils;
 import android.view.*;
 import android.widget.LinearLayout;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
-import android.graphics.drawable.StateListDrawable;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -124,7 +121,6 @@ final class MistHome extends ViewGroup {
         for(int i=0;i<5;i++){
             int page=pages[i];
             tabs[i]=button(names[i],10,108+i*TAB_STEP,167,TAB_STEP,()->{if(page!=a.screen)a.go(page);else if(page==0)a.showHome();});
-            tabFeedback(tabs[i]);
             int ix=i;
             metrics[i]=button(rail.mistLabel(i),193+139*i,425,139,168,()->rail.openMetric(ix));
         }
@@ -147,8 +143,6 @@ final class MistHome extends ViewGroup {
             a.prefs.edit().putBoolean("dashboard.expanded",!wide).apply();a.go(0);
         });
         control=button("控制中心",1364,16,182,82,a.desktop::controls);
-        headerFeedback(expand,1285,1356);
-        headerFeedback(control,1368,1534);
         button("打开音乐",995,504,270,135,()->a.go(2));
         button("上一首",1265,504,80,135,()->a.transport(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
         playArea=button("播放",1345,504,82,135,()->a.transport(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
@@ -222,43 +216,8 @@ final class MistHome extends ViewGroup {
     }
     private View button(String name,int x,int y,int w,int h,Runnable action){
         View v=new View(host);v.setContentDescription(name);v.setFocusable(true);
-        v.setOnClickListener(q->action.run());v.setForeground(PressFeedback.newLayer());
+        v.setOnClickListener(q->action.run());PressFeedback.attach(v);
         put(v,x,y,w,h);return v;
-    }
-    // drawRail owns selection. Keep transient input inside its visible pill,
-    // independent of the larger touch target and of the shared press animator.
-    private void tabFeedback(View key){
-        Rect hit=(Rect)key.getTag();
-        StateListDrawable states=new StateListDrawable();
-        GradientDrawable press=pill(0x35ffffff);
-        float radius=TAB_RADIUS*getResources().getDisplayMetrics().widthPixels/1584f;
-        press.setCornerRadius(radius);
-        states.addState(new int[]{android.R.attr.state_pressed},press);
-        GradientDrawable focus=pill(Color.TRANSPARENT);
-        focus.setCornerRadius(radius);
-        focus.setStroke(Math.max(1,host.dp(1)),0xb3ffffff);
-        states.addState(new int[]{android.R.attr.state_focused},focus);
-        key.setDefaultFocusHighlightEnabled(false);
-        float left=(TAB_X-hit.left)/(float)hit.width();
-        float vertical=(hit.height()-TAB_H)/(2f*hit.height());
-        key.setForeground(new InsetDrawable(states,left,vertical,
-                (hit.right-TAB_X-TAB_W)/(float)hit.width(),vertical));
-    }
-    // Match the pills in frame.png without shrinking their touch targets.
-    private void headerFeedback(View key,int left,int right){
-        Rect hit=(Rect)key.getTag();
-        StateListDrawable states=new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_pressed},pill(0x4688634f));
-        states.addState(new int[]{android.R.attr.state_focused},pill(0x3888634f));
-        states.addState(new int[]{android.R.attr.state_hovered},pill(0x2688634f));
-        key.setDefaultFocusHighlightEnabled(false);
-        key.setForeground(new InsetDrawable(states,(left-hit.left)/(float)hit.width(),
-            (27-hit.top)/(float)hit.height(),(hit.right-right)/(float)hit.width(),
-            (hit.bottom-85)/(float)hit.height()));
-    }
-    private static GradientDrawable pill(int tint){
-        GradientDrawable d=new GradientDrawable();
-        d.setColor(tint);d.setCornerRadius(1000);return d;
     }
     @Override protected void onMeasure(int w,int h){
         int width=MeasureSpec.getSize(w),height=MeasureSpec.getSize(h);
@@ -290,6 +249,13 @@ final class MistHome extends ViewGroup {
     }
     void release(){closed=true;stopPortrait();clip.close();io.shutdownNow();frame=rest=lastPortrait=null;}
     void trim(){stopPortrait();clip.trim();rest=lastPortrait=null;}
+    void refreshPortrait(){
+        if(closed||host.screen!=0)return;
+        if(!PressFeedback.themed(picture)){
+            pausePortrait();lit=false;
+        }
+        picture.invalidate();
+    }
     private void pausePortrait(){removeCallbacks(step);scheduled=false;light.pause();}
     private void stopPortrait(){
         pausePortrait();replayStart=-1;motion.reset();clip.detach(picture);

@@ -107,7 +107,7 @@ final class ThemeGallery extends LinearLayout {
     }
     private TextView action(String name,View.OnClickListener click){
         TextView v=text(name,15,ink,true);
-        v.setFocusable(true);v.setOnClickListener(click);v.setForeground(PressFeedback.newLayer());
+        v.setFocusable(true);v.setOnClickListener(click);PressFeedback.attach(v);
         v.setBackground(shape(paper,line,10));v.setClipToOutline(true);return v;
     }
     private void tool(String name,int icon,float weight,View.OnClickListener click){
@@ -201,7 +201,7 @@ final class ThemeGallery extends LinearLayout {
             found=Bitmap.createBitmap(width,mini?108:540,Bitmap.Config.ARGB_8888);
             Canvas c=new Canvas(found);c.drawColor(Palette.BASE[id]);
             if(id==Palette.WING){
-                new LightwingArt().draw(c,width,found.getHeight(),LightwingArt.demo(),false,0,false,null);
+                new LightwingArt(a.getAssets()).draw(c,width,found.getHeight(),LightwingArt.demo(),false,0,false);
                 cache.put(id,found);return found;
             }
             c.scale(width/460f,width/460f);c.translate(0,-27);
@@ -226,7 +226,7 @@ final class ThemeGallery extends LinearLayout {
         Entry(){
             super(ThemeGallery.this.a);setGravity(Gravity.CENTER_VERTICAL);
             setPadding(dp(6),dp(5),dp(8),dp(5));
-            setForeground(PressFeedback.newLayer());setClipToOutline(true);
+            PressFeedback.attach(this);setClipToOutline(true);
             logo=new ImageView(a);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);logo.setClipToOutline(true);
             addView(logo,new LayoutParams(dp(71),-1));
             label=text("",16,ink,true);label.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);

@@ -108,6 +108,7 @@ public final class LinkReceiver extends Activity implements SurfaceHolder.Callba
             button.setSingleLine();button.setFilterTouchesWhenObscured(true);
             GradientDrawable shape=new GradientDrawable();shape.setCornerRadius(dp(12));
             shape.setColor(index==6?0xff432824:0xff242c36);button.setBackground(shape);
+            PressFeedback.attach(button);
             if(index==6)button.setOnClickListener(v->finish());
             else{
                 button.setOnClickListener(v->{if(interactive){keys.press(index);keys.release(index);}});

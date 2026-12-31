@@ -61,7 +61,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
  void paint(View v,int color,int r){skins.background(v,color,0,r);}
  void add(LinearLayout b,View v,float weight,int size){boolean row=b.getOrientation()==0;int n=weight>0?0:dp(size);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(row?n:-1,row?-1:n,weight);int m=dp(4);lp.setMargins(m,m,m,m);b.addView(v,lp);}
  TextView label(String s,int scale,int fg){TextView t=new TextView(this);t.setText(s);t.setTextSize(scale);skins.text(t,fg);t.setGravity(Gravity.CENTER);t.setSingleLine();t.setHorizontallyScrolling(false);if(scale>11)t.setAutoSizeTextTypeUniformWithConfiguration(11,scale,1,android.util.TypedValue.COMPLEX_UNIT_SP);return t;}
- TextView button(String s,int bg,int fg,View.OnClickListener action){TextView t=label(s,19,fg);paint(t,bg,16);t.setOnClickListener(action);t.setFocusable(true);t.setForeground(PressFeedback.newLayer());return t;}
+ TextView button(String s,int bg,int fg,View.OnClickListener action){TextView t=label(s,19,fg);paint(t,bg,16);t.setOnClickListener(action);t.setFocusable(true);PressFeedback.attach(t);return t;}
  protected void onCreate(Bundle state){super.onCreate(state);prefs=getPreferences(0);motion=new DeckMotion(this);desktop=new Desktop(this);skins=new Skins(this);hub=new PlatformHub(this);connectors=new Connectors(this);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));
   int windowWidth=getResources().getConfiguration().screenWidthDp;
   int windowHeight=getResources().getConfiguration().screenHeightDp;
@@ -199,7 +199,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   tabs=new Tab[labels.length];
   for(int j=0;j<labels.length;j++){
    final int dest=pages[j];TextView tab=label(compact?"":labels[j],16,SOFT);
-   tab.setContentDescription(labels[j]);tab.setOnClickListener(v->{if(dest==0&&!roadMap.driving()){if(screen!=0||prefs.getBoolean("desktop.map",false))showHome();return;}if(dest!=screen||roadMap.driving())go(dest);});tab.setFocusable(true);tab.setForeground(PressFeedback.newLayer());tab.setCompoundDrawablePadding(dp(7));
+   tab.setContentDescription(labels[j]);tab.setOnClickListener(v->{if(dest==0&&!roadMap.driving()){if(screen!=0||prefs.getBoolean("desktop.map",false))showHome();return;}if(dest!=screen||roadMap.driving())go(dest);});tab.setFocusable(true);PressFeedback.attach(tab);tab.setCompoundDrawablePadding(dp(7));
    tabs[j]=new Tab(tab,dest,compact);
    tab.setHorizontallyScrolling(false);tab.setIncludeFontPadding(false);
    if(!compact)groupLabel(tab,66);bar.addView(tab,new LinearLayout.LayoutParams(0,-1,1));
@@ -435,7 +435,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   });
  }
  TextView badge(String text,int glyph,int color,int scale){
-  TextView t=label(text,scale,color);t.setPadding(dp(8),0,dp(6),0);skins.icon(t,glyph,glyph==9?MINT:color,glyph==9?29:19);t.setCompoundDrawablePadding(dp(6));t.setFocusable(true);t.setForeground(PressFeedback.newLayer());if(glyph!=9&&glyph!=10)groupLabel(t,glyph==6?117:glyph==7?46:glyph==8?65:151);return t;
+  TextView t=label(text,scale,color);t.setPadding(dp(8),0,dp(6),0);skins.icon(t,glyph,glyph==9?MINT:color,glyph==9?29:19);t.setCompoundDrawablePadding(dp(6));t.setFocusable(true);PressFeedback.attach(t);if(glyph!=9&&glyph!=10)groupLabel(t,glyph==6?117:glyph==7?46:glyph==8?65:151);return t;
  }
  TextClock clock(String format,int size,int color){
   TextClock t=new TextClock(this);

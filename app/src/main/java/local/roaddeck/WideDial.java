@@ -44,6 +44,7 @@ final class WideDial extends View {
     private static final int NORMAL=0,EMPH=1,DISPLAY=2;
     WideDial(Main host,RideWindow model){
         super(host);a=host;history=model;cluster=new ThemeCluster(host,model,this);eva=new EvaDial(host);
+        setDefaultFocusHighlightEnabled(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
     private float progress(long now){

@@ -102,8 +102,8 @@ final class ThunderHome extends ViewGroup {
         put(portraitKey,0,104,444,322);
         portraitKey.setContentDescription("雷霆 · 停车时长按重播");
         portraitKey.setOnLongClickListener(v->{
-            if(speed>2||a.roadMap.driving()||a.hub.riding()){a.tell("请停车后预览");return true;}
-            if(!PressFeedback.themed(this)||a.motion.light()){a.tell("请在动效设置中开启完整主题动效");return true;}
+            if(!parked()){a.tell("请停车后预览");return true;}
+            if(!motionEnabled()){a.tell("请在动效设置中开启主题动效，并检查低功耗与投屏动画设置");return true;}
             releaseShot();shotStart=SystemClock.uptimeMillis();invalidate();
             return true;
         });
@@ -155,7 +155,7 @@ final class ThunderHome extends ViewGroup {
     }
     private View key(String label,int x,int y,int w,int h,Runnable run){
         View v=new View(a);v.setContentDescription(label);v.setOnClickListener(q->run.run());
-        v.setForeground(PressFeedback.newLayer());v.setFocusable(true);put(v,x,y,w,h);return v;
+        PressFeedback.attach(v);v.setFocusable(true);put(v,x,y,w,h);return v;
     }
     @Override protected void onMeasure(int width,int height){
         int w=MeasureSpec.getSize(width),h=MeasureSpec.getSize(height);setMeasuredDimension(w,h);
@@ -551,13 +551,19 @@ final class ThunderHome extends ViewGroup {
         if(!visible)releaseShot();
         else invalidate();
     }
+    private boolean motionEnabled(){
+        return ThunderMotion.enabled(PressFeedback.themed(this),a.motion.dialEffects());
+    }
+    private boolean parked(){
+        return ThunderMotion.parked(speed,a.roadMap.driving(),a.hub.riding());
+    }
     @Override protected void onDraw(Canvas c){
         if(strip==null)return;
         long now=SystemClock.uptimeMillis();
-        boolean animate=a.dashboardActive()&&PressFeedback.themed(this)&&!a.motion.light();
+        boolean animate=motionEnabled();
         removeCallbacks(tick);
         long elapsed=shotStart<0?-1:now-shotStart;
-        int frame=animate&&speed<=2?ThunderMotion.frame(elapsed,false):-1;
+        int frame=animate&&elapsed>=0&&parked()?ThunderMotion.frame(elapsed,false):-1;
         if(frame<0)shotStart=-1;
         drawScene(c,getWidth(),getHeight(),a.skins.colors,speed,now-start,animate,this,frame);
         if(animate){

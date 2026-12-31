@@ -245,6 +245,7 @@ final class CastPanel {
             stopDesktop();showResult(null,reason);return;
         }
         a.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(dashboard())a.motion.refreshDial();
         if(!mirroring())desktop.start();
     }
     void stalled(){
@@ -269,12 +270,13 @@ final class CastPanel {
         waiting=false;a.background.removeCallbacks(launch);
         if(desktop!=null){
             desktop.cancel();desktop=null;
-            if(a.wing!=null)a.wing.mapPanel(0);
             if(controls!=null){controls.close();controls=null;a.vehicle.castStopped();}
             if(display!=null){display.restore();display=null;}
             CastService.end(a,this);
             a.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            if(!a.visible&&wasDashboard)a.suspendDashboard();
+            if(wasDashboard){
+                if(a.visible)a.motion.refreshDial();else a.suspendDashboard();
+            }
         }
         return true;
     }

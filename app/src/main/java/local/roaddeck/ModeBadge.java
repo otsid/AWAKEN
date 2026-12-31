@@ -13,7 +13,7 @@ final class ModeBadge extends View {
     ModeBadge(Main a){
         super(a);this.a=a;
         setVisibility(GONE);
-        setForeground(PressFeedback.newLayer());
+        PressFeedback.attach(this);
         setOnClickListener(v->a.vehicle.stopDashboard());
         setClickable(false);setFocusable(false);
     }

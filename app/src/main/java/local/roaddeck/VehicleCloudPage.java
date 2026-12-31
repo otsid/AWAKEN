@@ -166,6 +166,11 @@ final class VehicleCloudPage {
         zeeho.sync.setText(syncing?"同步中…":"同步极核车辆");
         enable(zeeho.sync,cloudReady&&!syncing);
     }
+    double primaryOdometer(){
+        if(primary==null||!isPrimary(primary))return Double.NaN;
+        VehicleProfile p=primary==zeeho?(configured?zeehoInfo:null):primary.current.profile;
+        return p==null?Double.NaN:p.odometerKm;
+    }
     BatteryReadout primaryReading(){return zeehoPrimary()?zeeho.reading:selected;}
     private boolean isPrimary(Fleet fleet){
         return fleet==primary&&(fleet==zeeho||fleet.current!=null&&

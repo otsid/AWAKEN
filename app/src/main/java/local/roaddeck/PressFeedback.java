@@ -3,11 +3,7 @@ package local.roaddeck;
 import android.animation.ValueAnimator;
 import android.view.View;
 import android.view.animation.PathInterpolator;
-import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.util.StateSet;
 
 /** Neutral momentary feedback. Selection belongs to the individual control,
@@ -94,8 +90,8 @@ final class PressFeedback {
         private ValueAnimator animation;
         private boolean down;
         private float amount;
-        private void apply(android.graphics.drawable.Drawable layer,float value){
-            amount=Math.max(0,value);layer.invalidateSelf();
+        private void apply(float value){
+            amount=Math.max(0,value);
             if(target!=null){
                 float scale=1-(1-PRESSED)*value;
                 float squeeze=((Main)target.getContext()).motion.light()?0:.009f*value;
@@ -106,8 +102,9 @@ final class PressFeedback {
         void change(android.graphics.drawable.Drawable layer,boolean pressed){
             if(down==pressed)return;
             View v=layer.getCallback() instanceof View?(View)layer.getCallback():null;
-            if(!enabled(v)||v.getForeground()!=layer){
-                reset();down=pressed;amount=pressed?1:0;layer.invalidateSelf();return;
+            if(v==null||!v.isEnabled()||v.getForeground()!=layer||!enabled(v)
+                ||(v.getClass()==View.class&&v.getBackground()==null)){
+                reset();return;
             }
             if(target==null){target=v;v.addOnAttachStateChangeListener(this);}
             down=pressed;
@@ -118,7 +115,7 @@ final class PressFeedback {
             animation.setInterpolator(pressed||mode.light()?EASE:SPRING);
             animation.addUpdateListener(anim->{
                 if(v.getForeground()!=layer||!enabled(v)){reset();return;}
-                apply(layer,(float)anim.getAnimatedValue());
+                apply((float)anim.getAnimatedValue());
             });
             animation.start();
         }
@@ -133,49 +130,62 @@ final class PressFeedback {
         public void onViewAttachedToWindow(View v){}
         public void onViewDetachedFromWindow(View v){reset();}
     }
-    private static final int[] DOWN_STATE={android.R.attr.state_enabled,android.R.attr.state_pressed};
-    static StateListDrawable newLayer(){
-        StateListDrawable states=new StateListDrawable(){
-            private final Press press=new Press();
-            @Override protected boolean onStateChange(int[] state){
-                if(press!=null)press.change(this,StateSet.stateSetMatches(DOWN_STATE,state));
-                return super.onStateChange(state);
-            }
-            @Override public void draw(android.graphics.Canvas canvas){
-                super.draw(canvas);
-                if(press.amount>0){
-                    Drawable bg=getCallback() instanceof View?((View)getCallback()).getBackground():null;
-                    if(bg instanceof ThemeSurface)((ThemeSurface)bg).pressed(canvas,press.amount);
-                    else canvas.drawColor(Palette.alpha(Color.WHITE,Math.round(43*press.amount)));
-                }
-            }
-            @Override public boolean setVisible(boolean visible,boolean restart){
-                if(!visible&&press!=null)press.reset();
-                return super.setVisible(visible,restart);
-            }
-            @Override public void jumpToCurrentState(){
-                super.jumpToCurrentState();
-                if(press!=null)press.reset();
-            }
-        };
-        states.addState(new int[]{-android.R.attr.state_enabled},new ColorDrawable(Color.TRANSPARENT));
-        states.addState(new int[]{android.R.attr.state_pressed},new ColorDrawable(Color.TRANSPARENT));
-        GradientDrawable focus=new GradientDrawable();
-        float density=android.content.res.Resources.getSystem().getDisplayMetrics().density;
-        focus.setColor(Color.TRANSPARENT);
-        focus.setCornerRadius(10*density);
-        focus.setStroke(Math.max(1,Math.round(1.5f*density)),0xb3ffffff);
-        states.addState(new int[]{android.R.attr.state_focused},focus);
-        states.addState(new int[]{android.R.attr.state_hovered},new ColorDrawable(0x0effffff));
-        states.addState(StateSet.WILD_CARD,new ColorDrawable(Color.TRANSPARENT));
-        return states;
+    // Touch targets may span an entire instrument or map. Only animate the
+    // control itself. Never paint the target rectangle into a phone or cast frame.
+    static void attach(View view){attach(view,true);}
+    static void attach(View view,boolean active){
+        view.setDefaultFocusHighlightEnabled(false);
+        Drawable old=view.getForeground();
+        if(old instanceof KeyLayer){
+            if(active)return;
+            old.jumpToCurrentState();
+        }
+        view.setForeground(active?new KeyLayer(view.getResources().getDisplayMetrics().density):null);
     }
 
-    // Clip the visual feedback only. The original rectangular hit target, keyboard
-    // focus and accessibility actions still belong to the button itself.
+    private static final int[] DOWN_STATE={android.R.attr.state_enabled,android.R.attr.state_pressed};
+    private static final int[] FOCUS_STATE={android.R.attr.state_enabled,android.R.attr.state_focused};
+    static final class KeyLayer extends Drawable {
+        private final Press press=new Press();
+        private final android.graphics.Paint ink=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final float density;
+        private boolean focused;
+        private int opacity=255;
+        KeyLayer(float density){this.density=density;}
+        @Override public boolean isStateful(){return true;}
+        @Override protected boolean onStateChange(int[] state){
+            boolean down=StateSet.stateSetMatches(DOWN_STATE,state);
+            press.change(this,down);
+            boolean next=!down&&StateSet.stateSetMatches(FOCUS_STATE,state);
+            if(focused==next)return false;
+            focused=next;invalidateSelf();return true;
+        }
+        @Override public void draw(android.graphics.Canvas canvas){
+            if(!focused||opacity==0)return;
+            if(getCallback() instanceof View&&((View)getCallback()).isInTouchMode())return;
+            // A short, high-contrast keyboard marker, independent of five-key navigation.
+            android.graphics.Rect b=getBounds();
+            if(b.isEmpty())return;
+            float u=Math.min(density,Math.min(b.height()/10f,b.width()/24f));
+            float x=b.exactCenterX(),y=b.bottom-4*u;
+            ink.setColor(0xff112332);ink.setAlpha(opacity);
+            canvas.drawRoundRect(x-10*u,y-2*u,x+10*u,y+2*u,2*u,2*u,ink);
+            ink.setColor(0xff57e9d0);ink.setAlpha(opacity);
+            canvas.drawRoundRect(x-9*u,y-u,x+9*u,y+u,u,u,ink);
+        }
+        @Override public void jumpToCurrentState(){press.reset();}
+        @Override public boolean setVisible(boolean visible,boolean restart){
+            if(!visible)press.reset();
+            return super.setVisible(visible,restart);
+        }
+        @Override public void setAlpha(int value){opacity=value;invalidateSelf();}
+        @Override public void setColorFilter(android.graphics.ColorFilter f){ink.setColorFilter(f);invalidateSelf();}
+        @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+    }
+
+    // Keep the round media artwork clipped without shrinking the hit target.
     static void roundMedia(android.view.View key,float radiusFraction){
-        key.setDefaultFocusHighlightEnabled(false);
-        key.setForeground(new RoundLayer(radiusFraction));
+        attach(key);
         key.setOutlineProvider(new android.view.ViewOutlineProvider(){
             @Override public void getOutline(android.view.View v,android.graphics.Outline out){
                 int w=v.getWidth(),h=v.getHeight();
@@ -185,53 +195,5 @@ final class PressFeedback {
             }
         });
         key.setClipToOutline(true);
-    }
-    private static final class RoundLayer extends android.graphics.drawable.Drawable {
-        private final android.graphics.Paint ink=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final float fraction;
-        private boolean down,hover,focus;
-        private int opacity=255;
-        private final Press press=new Press();
-        RoundLayer(float f){fraction=f;}
-        @Override public void jumpToCurrentState(){press.reset();}
-        @Override public boolean setVisible(boolean visible,boolean restart){
-            if(!visible)press.reset();
-            return super.setVisible(visible,restart);
-        }
-        @Override public boolean isStateful(){return true;}
-        @Override protected boolean onStateChange(int[] state){
-            boolean enabled=false,pressed=false,hovered=false,focused=false;
-            for(int attr:state){
-                if(attr==android.R.attr.state_enabled)enabled=true;
-                if(attr==android.R.attr.state_pressed)pressed=true;
-                if(attr==android.R.attr.state_hovered)hovered=true;
-                if(attr==android.R.attr.state_focused)focused=true;
-            }
-            pressed&=enabled;hovered&=enabled;focused&=enabled;
-            if(down==pressed&&hover==hovered&&focus==focused)return false;
-            press.change(this,pressed);
-            down=pressed;hover=hovered;focus=focused;invalidateSelf();return true;
-        }
-        @Override public void draw(android.graphics.Canvas canvas){
-            if(press.amount==0&&!hover&&!focus)return;
-            android.graphics.Rect b=getBounds();
-            float r=Math.min(b.width(),b.height())*fraction;
-            if(r<=0)return;
-            float x=b.exactCenterX(),y=b.exactCenterY();
-            if(press.amount>0||hover){
-                ink.setStyle(android.graphics.Paint.Style.FILL);
-                ink.setColor(android.graphics.Color.WHITE);ink.setAlpha(Math.max(Math.round(48*press.amount),hover?22:0)*opacity/255);
-                canvas.drawCircle(x,y,r,ink);
-            }
-            if(focus){
-                float width=Math.max(1f,r*.067f);
-                ink.setStyle(android.graphics.Paint.Style.STROKE);ink.setStrokeWidth(width);
-                ink.setColor(android.graphics.Color.WHITE);ink.setAlpha(184*opacity/255);
-                canvas.drawCircle(x,y,Math.max(0,r-width),ink);
-            }
-        }
-        @Override public void setAlpha(int alpha){opacity=alpha;invalidateSelf();}
-        @Override public void setColorFilter(android.graphics.ColorFilter f){ink.setColorFilter(f);invalidateSelf();}
-        @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
     }
 }

@@ -8,6 +8,14 @@ final class ThunderMotion {
         if(elapsed<0||elapsed>=(preview?2:1)*SHOT_MS)return -1;
         return (int)(elapsed%SHOT_MS)*FPS/1000;
     }
+    // Light page transitions do not disable speed feedback. The full clip
+    // is still reserved for a parked vehicle without active guidance.
+    static boolean enabled(boolean themed,DeckTiming.Dial effects){
+        return themed&&effects!=DeckTiming.Dial.OFF;
+    }
+    static boolean parked(int speed,boolean navigating,boolean riding){
+        return speed<=2&&!navigating&&!riding;
+    }
     static long delay(long elapsed){
         long next=elapsed*FPS/1000+1;
         return (next*1000+FPS-1)/FPS-elapsed;

@@ -148,7 +148,7 @@ final class NavPage extends ScrollView {
         Key(int index){
             super(host);id=index;
             setOnClickListener(v->action(id));setFocusable(true);
-            setForeground(PressFeedback.newLayer());
+            PressFeedback.attach(this);
         }
         @Override public CharSequence getAccessibilityClassName(){return Button.class.getName();}
         @Override protected void onDraw(Canvas c){art.key(c,id,labels[id]);}

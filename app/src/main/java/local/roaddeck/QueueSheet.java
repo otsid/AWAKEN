@@ -53,7 +53,7 @@ final class QueueSheet extends MotionDialog {
         TextView key=type(label,15,solid?palette.ink:WHITE,true);
         key.setGravity(Gravity.CENTER);key.setBackground(shape(solid?accent:0x18ffffff,15));
         key.setFocusable(true);key.setOnClickListener(v->tap.run());
-        key.setForeground(PressFeedback.newLayer());
+        PressFeedback.attach(key);
         key.setAutoSizeTextTypeUniformWithConfiguration(11,15,1,2);return key;
     }
     private static CharSequence name(MediaDescription d,String fallback){
@@ -189,7 +189,7 @@ final class QueueSheet extends MotionDialog {
             MediaDescription desc=item==null?null:item.getDescription();
             boolean here=index==active,can=enabled[index];
             line.setBackground(shape(here?Palette.alpha(accent,39):can?0x13ffffff:0x08ffffff,14));
-            line.setForeground(can?PressFeedback.newLayer():null);
+            PressFeedback.attach(line,can);
             num.setVisibility(here?View.GONE:View.VISIBLE);bars.setVisibility(here?View.VISIBLE:View.GONE);
             num.setText(String.format(Locale.ROOT,"%02d",index+1));num.setTextColor(a.skins.colors.muted);
             name.setText(QueueSheet.name(desc,"未命名歌曲"));name.setTextColor(here?accent:WHITE);

@@ -13,29 +13,19 @@ final class LightwingHome extends ViewGroup implements CastRenderer.Shell {
     private final Main a;
     private final VehicleStrip rail;
     private final TopStrip header;
-    private final LightwingArt art=new LightwingArt();
+    private final LightwingArt art;
     private final Data data=new Data();
     final LinearLayout content;
     private final Rect inner=new Rect();
     private boolean full;
-    private final View[] tabs=new View[6],camera=new View[3];
-    private final View expand,play,nav,trip;
-    private final Rect mapBox=new Rect(MAP_L,MAP_T,MAP_R,MAP_B);
+    private final View[] tabs=new View[6];
+    private final View expand,play;
     private final Viewport scene=new Viewport();
-    private int mapPanel;
-    boolean mapPanel(int height){
-        if(mapPanel==height)return false;
-        mapPanel=height;requestLayout();invalidate();return true;
-    }
-    private final Rect castBox=new Rect();
-    private final Paint filter=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final java.text.SimpleDateFormat clock=new java.text.SimpleDateFormat("HH:mm",Locale.CHINA);
-    private final Layer trail;
     private boolean expanded;
     private final int common;
     LightwingHome(Main host,VehicleStrip strip,TopStrip top){
-        super(host);a=host;rail=strip;header=top;setWillNotDraw(false);
-        trail=(c,w,h)->a.track.castRoute(c,w,h);
+        super(host);art=new LightwingArt(host.getAssets());a=host;rail=strip;header=top;setWillNotDraw(false);
         content=host.box(true,0,0);
         key("车辆电量",20,0,314,76,()->rail.openMetric(0));
         key("定位状态",380,0,645,76,a::enable).setOnLongClickListener(v->{a.hub.details();return true;});
@@ -51,26 +41,19 @@ final class LightwingHome extends ViewGroup implements CastRenderer.Shell {
         }
         key("本次行程",716,DOCK,1024,600,a::resetTrip);
         common=getChildCount();
-        key("车速",28,78,338,309,()->a.go(12));
-        trip=key("重置行程",28,299,335,414,()->{if(data.head.isEmpty())a.resetTrip();else a.go(1);});
-        key("搜索目的地",TOOL_X-34,SEARCH_Y-32,TOOL_X+34,SEARCH_Y+32,()->a.search(null));
-        nav=key("打开导航",345,180,909,414,()->a.go(1));
-        for(int i=0;i<3;i++){
-            int n=i,y=cameraY(i);
-            camera[i]=key("导航",TOOL_X-34,y-32,TOOL_X+34,y+32,()->{
-                if(!data.map){if(n==2)a.go(1);else a.visit(n==0?"家":"公司");}
-                else if(n==2)a.roadMap.dashboardCenter();
-                else if(!a.roadMap.castCamera(n==0?CastKeys.ZOOM_IN:CastKeys.ZOOM_OUT))a.tell("地图尚未就绪");
-            });
-        }
-        key("打开音乐",49,416,264,506,()->a.go(2));
-        key("上一首",264,416,324,506,()->a.transport(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
-        play=key("播放",324,416,384,506,()->a.transport(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
-        key("下一首",384,416,464,506,()->a.transport(KeyEvent.KEYCODE_MEDIA_NEXT));
+        key("车速",22,76,311,295,()->a.go(12));
+        key("电池数据",22,295,311,404,()->rail.openMetric(2));
+        key("城市公路 · 打开导航",311,76,1004,404,()->a.go(1));
+        key("打开音乐",24,404,257,DOCK,()->a.go(2));
+        key("上一首",257,404,319,DOCK,()->a.transport(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
+        play=key("播放",319,404,382,DOCK,()->a.transport(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+        key("下一首",382,404,448,DOCK,()->a.transport(KeyEvent.KEYCODE_MEDIA_NEXT));
+        key("音乐进度",448,404,698,DOCK,()->a.go(2));
+        key("本次里程",698,404,1004,DOCK,a::resetTrip);
     }
     private View key(String title,int l,int t,int r,int b,Runnable action){
         View v=new View(a);v.setTag(new Rect(l,t,r,b));v.setContentDescription(title);
-        v.setOnClickListener(q->action.run());v.setForeground(PressFeedback.newLayer());
+        v.setOnClickListener(q->action.run());PressFeedback.attach(v);
         v.setFocusable(true);addView(v);return v;
     }
     private void toggle(){
@@ -81,19 +64,19 @@ final class LightwingHome extends ViewGroup implements CastRenderer.Shell {
     void slide(float tab){data.selection=tab;invalidate();}
     View nav(int i){return tabs[i<3?i:i+1];}
     View focus(int i){return tabs[i>=0&&i<6?i:0];}
-    void castFocus(int i,Rect out,int h){
-        Rect box=(Rect)focus(i).getTag();
-        out.set(box.left,y(box.top,h),box.right,y(box.bottom,h));
+    float focusBounds(int i,Rect out,int panelHeight){
+        boolean cast=panelHeight>0;
+        int w=cast?1024:scene.width,h=cast?panelHeight:scene.height;
+        int x=cast?tab(i):scene.px(tab(i)),cy=cast?y(MID,h):scene.py(MID);
+        float unit=focusScale(w,h);
+        int rx=Math.round(FOCUS_X*unit),ry=Math.round(FOCUS_Y*unit);
+        out.set(x-rx,cy-ry,x+rx,cy+ry);
+        return unit;
     }
     boolean wide(){return expanded;}
-    private int mapRevision;
-    int mapRevision(){return mapRevision;}
     void detachMap(){
-        mapRevision++;
         content.removeAllViews();
         if(content.getParent()==this)removeView(content);
-        if(a.roadMap.page.getParent()!=this)return;
-        a.roadMap.pause();removeView(a.roadMap.page);a.roadMap.dashboard(false);data.map=false;
     }
     void fullMap(boolean value){
         full=value;
@@ -110,17 +93,10 @@ final class LightwingHome extends ViewGroup implements CastRenderer.Shell {
         expanded=wide;full=false;data.page=a.screen;resetSlide();
         expand.setContentDescription(wide?"还原标准页":"大仪表");
         for(int i=common;i<getChildCount();i++)getChildAt(i).setVisibility(wide?GONE:VISIBLE);
-        data.map=data.page==0?!wide&&a.useEmbeddedMap():embedded;
-        nav.setVisibility(wide||data.map?GONE:VISIBLE);
-        String[] labels=data.map?new String[]{"放大","缩小","定位"}:new String[]{"家","公司","导航"};
-        for(int i=0;i<3;i++)camera[i].setContentDescription(labels[i]);
+        data.map=data.page==1&&embedded;
         if(data.page!=0){
             for(int i=common;i<getChildCount();i++)getChildAt(i).setVisibility(GONE);
             placeContent();addView(content);
-        }else if(data.map){
-            a.roadMap.dashboard(true);
-            addView(a.roadMap.page,0,new LinearLayout.LayoutParams(-1,-1));
-            if(a.dashboardActive())a.roadMap.activate();
         }
         try{data.speed=Integer.parseInt(a.speed.getText().toString());}
         catch(NumberFormatException missing){data.speed=-1;}
@@ -149,14 +125,14 @@ final class LightwingHome extends ViewGroup implements CastRenderer.Shell {
         long t=a.gauges.history().elapsed(now);
         data.elapsed=t<0?"—":String.format(Locale.ROOT,"%02d:%02d:%02d",t/3600,t/60%60,t%60);
         data.seconds=t;
-        data.trail=!data.map&&a.skins.showTrail&&a.points.size()>1;
+        double km=a.vehicle.imports.primaryOdometer();
+        data.odo=Double.isFinite(km)&&km>=0?String.format(Locale.ROOT,"%.1f",km):"";
+        data.temperature=a.weather.currentTemperature();
         boolean guidance=a.guidePanel!=null&&a.guidePanel.getDisplayedChild()==1;
-        data.head=guidance?a.guideHead.getText().toString():"";
-        data.body=guidance?a.guideBody.getText().toString():"";
-        trip.setContentDescription(data.head.isEmpty()?"重置行程":"查看导航提示");
+        data.cue.set(guidance?a.guideHead.getText().toString():"",guidance?a.guideBody.getText().toString():"");
         music();invalidate();
     }
-    private Rect box(View v){return v==a.roadMap.page?mapBox:(Rect)v.getTag();}
+    private Rect box(View v){return (Rect)v.getTag();}
     private int safeLeft,safeRight;
     void safeContent(int left,int right){
         if(safeLeft==left&&safeRight==right)return;
@@ -171,7 +147,7 @@ final class LightwingHome extends ViewGroup implements CastRenderer.Shell {
     }
     @Override protected void onMeasure(int w,int h){
         setMeasuredDimension(MeasureSpec.getSize(w),MeasureSpec.getSize(h));
-        scene.fit(getMeasuredWidth(),getMeasuredHeight(),data.page==0&&data.map?mapPanel:0);
+        scene.fit(getMeasuredWidth(),getMeasuredHeight());
         for(int i=0;i<getChildCount();i++){
             View v=getChildAt(i);if(v.getVisibility()==GONE)continue;
             Rect r=box(v);
@@ -194,37 +170,14 @@ final class LightwingHome extends ViewGroup implements CastRenderer.Shell {
     }
     @Override protected void onDraw(Canvas c){
         if(full)return;
-        if(data.page==0&&data.map){
-            if(scene.width!=getWidth()||scene.height!=getHeight())c.drawColor(data.dim?0xff04090f:0xfff5fafb);
-            return;
-        }
-        paintScene(c,data.page==0&&data.trail?trail:null);
-    }
-    private void paintScene(Canvas c,Layer layer){
         boolean motion=animated();
-        int save=c.save();
-        c.translate(scene.left,scene.top);
-        art.draw(c,scene.width,scene.height,data,expanded,SystemClock.uptimeMillis(),motion,layer);
-        c.restoreToCount(save);
-        boolean hasDial=data.page==0||data.page==1&&data.map;
-        if(motion&&hasDial&&(expanded&&data.effects==DeckTiming.Dial.FULL||art.settling()))postInvalidateOnAnimation();
-    }
-    @Override protected boolean drawChild(Canvas canvas,View child,long time){
-        boolean more=super.drawChild(canvas,child,time);
-        if(child==a.roadMap.page&&data.page==0)paintScene(canvas,UNDERLAY);
-        return more;
+        art.draw(c,scene.width,scene.height,data,expanded,SystemClock.uptimeMillis(),motion);
+        boolean moving=continuous(motion,data.effects,data.page,expanded,data.speed);
+        boolean settling=motion&&art.settling()&&(data.page==0||data.page==1&&data.map);
+        if(moving||settling)postInvalidateOnAnimation();
     }
     @Override public void castHome(Canvas c,Bitmap map){
-        int height=c.getHeight();
-        art.draw(c,c.getWidth(),height,data,expanded,SystemClock.uptimeMillis(),animated(),
-            data.page==0&&data.trail?trail:null);
-        if(data.page==0&&data.map&&map!=null){
-            // The shared region is already sampled at the encoder's pixel dimensions.
-            if(map.getWidth()==MAP_R-MAP_L&&map.getHeight()==mapHeight(height)){
-                castBox.set(MAP_L,y(MAP_T,height),MAP_R,y(MAP_B,height));
-                c.drawBitmap(map,null,castBox,filter);
-            }
-        }
+        art.draw(c,c.getWidth(),c.getHeight(),data,expanded,SystemClock.uptimeMillis(),animated());
     }
     @Override protected void onDetachedFromWindow(){
         super.onDetachedFromWindow();data.cover=null;

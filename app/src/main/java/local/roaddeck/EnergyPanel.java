@@ -23,7 +23,7 @@ final class EnergyPanel extends ViewGroup {
         setVisibility(GONE);
     }
     private View zone(int page){
-        View v=new View(a);v.setFocusable(true);v.setForeground(PressFeedback.newLayer());
+        View v=new View(a);v.setFocusable(true);PressFeedback.attach(v);
         v.setOnClickListener(k->{if(a.screen==0&&!a.roadMap.driving()){
             if(page==0)a.vehicle.openBattery();else a.vehicle.openMetric(page);
         }});

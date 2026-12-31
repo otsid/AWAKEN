@@ -51,17 +51,6 @@ public final class CastQualityCheck {
             }
             assert capped.bitrate()==4500000;
         }
-        assert !CastQuality.refreshMap(32)&&CastQuality.refreshMap(33);
-        assert CastQuality.canReuseMap(99)&&!CastQuality.canReuseMap(100)&&!CastQuality.canReuseMap(-1);
-        CastQuality.MapRefresh refresh=new CastQuality.MapRefresh();
-        long first=refresh.begin(0);
-        assert first!=0&&refresh.begin(33)==0;
-        assert refresh.timeout(first,100)&&refresh.begin(1099)==0;
-        long second=refresh.begin(1100);
-        assert second!=0&&second!=first;
-        assert !refresh.finish(first)&&!refresh.timeout(first,1110)&&refresh.begin(1111)==0;
-        assert refresh.finish(second)&&!refresh.finish(second);
-        assert refresh.begin(1133)!=0;
         CastQuality low=new CastQuality(10,250000,0);
         for(int i=1;i<=10;i++)low.sample(1500L*i,200);
         assert low.fps()==10&&low.bitrate()==250000;

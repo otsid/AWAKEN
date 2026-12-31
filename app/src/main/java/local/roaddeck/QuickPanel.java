@@ -55,7 +55,7 @@ final class QuickPanel extends MotionDialog {
     }
     private void click(View v,String caption,Runnable event){
         v.setFocusable(true);v.setContentDescription(caption);
-        v.setForeground(PressFeedback.newLayer());
+        PressFeedback.attach(v);
         v.setOnClickListener(t->event.run());
     }
     private void card(View v,boolean primary){

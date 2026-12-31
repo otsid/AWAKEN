@@ -104,7 +104,7 @@ final class TirePage {
         rearTint=new PressFeedback.StatusColor(rearValue,Main.WHITE);
         more=a.label("详情 ›",13,Main.MINT);
         strip.addView(more,new LinearLayout.LayoutParams(a.dp(54),-1));
-        strip.setFocusable(true);strip.setForeground(PressFeedback.newLayer());
+        strip.setFocusable(true);PressFeedback.attach(strip);
         strip.setOnClickListener(v->openDetails());
         strip.setVisibility(View.GONE);
     }

@@ -19,13 +19,6 @@ final class DesktopFrame {
     private volatile Copy current;
     private volatile boolean fastDesktop;
     void fastDesktop(boolean value){fastDesktop=value;}
-    // UI thread only. The encoder uses the composed panel, never either of these buffers.
-    private Bitmap recent,spare;
-    private final Rect recentBounds=new Rect();
-    private android.view.Window recentWindow;
-    private int recentRevision,recentHeight;
-    private long recentAt;
-    private final CastQuality.MapRefresh refresh=new CastQuality.MapRefresh();
     void resetInput(){host.timer.post(()->{if(allowed())controls.cancelRemote();});}
     private int sourceWidth,sourceHeight;
     private int targetWidth,targetHeight;
@@ -87,70 +80,13 @@ final class DesktopFrame {
             if(!panel.prepare(host,controls,pixels.getHeight(),panelHeight,map,fastDesktop)){retry();return;}
             copied=true;ready.countDown();
         }
-        private boolean sameRegion(View map,android.view.Window window,int revision,int height,Rect bounds){
-            return allowed()&&fastDesktop&&host.screen==0&&host.wingPage&&host.wing.mapRevision()==revision
-                &&height==requestedHeight&&window==host.settings.cast.window()&&!controls.quickOpen()
-                &&map==CastViews.map(host)&&mapBounds(map,source)&&bounds.equals(source);
-        }
-        private void refreshRegion(View map,android.view.Window window,Rect bounds,int w,int h){
-            int revision=host.wing.mapRevision(),height=panelHeight;
-            long now=android.os.SystemClock.elapsedRealtime(),age=now-recentAt;
-            boolean reuse=recent!=null&&recentWindow==window&&recentRevision==revision&&recentHeight==height
-                &&recentBounds.equals(bounds)&&CastQuality.canReuseMap(age);
-            if(reuse){
-                // Release the frame before requesting the next copy. Some devices block inside request().
-                compose(recent);
-                if(!CastQuality.refreshMap(age))return;
-            }
-            long id=refresh.begin(now);
-            if(id==0){if(!reuse)compose(null);return;}
-            // Never recycle a target until its matching callback has completed.
-            Bitmap target=spare!=null&&spare.getWidth()==w&&spare.getHeight()==h
-                ?spare:Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
-            spare=null;
-            Runnable timeout=()->{
-                if(!refresh.timeout(id,android.os.SystemClock.elapsedRealtime()))return;
-                recent=null;
-                if(!reuse&&active())retry();
-            };
-            host.timer.postDelayed(timeout,CastQuality.MapRefresh.TIMEOUT_MS);
-            try{
-                PixelCopy.request(window,new Rect(bounds),target,result->{
-                    host.timer.removeCallbacks(timeout);
-                    if(!refresh.finish(id))return;
-                    try{
-                        boolean same=sameRegion(map,window,revision,height,bounds);
-                        if(same&&result==PixelCopy.SUCCESS&&CastQuality.canReuseMap(android.os.SystemClock.elapsedRealtime()-now)){
-                            spare=recent;recent=target;recentWindow=window;recentRevision=revision;
-                            recentHeight=height;recentBounds.set(bounds);recentAt=now;
-                        }else{spare=target;recent=null;}
-                        if(!reuse&&active()){
-                            if(same)compose(recent);else retry();
-                        }
-                    }catch(RuntimeException failure){recent=null;if(!reuse)ready.countDown();}
-                },host.timer);
-            }catch(RuntimeException failure){
-                host.timer.removeCallbacks(timeout);
-                refresh.finish(id);recent=null;
-                if(!reuse)compose(null);
-            }
-        }
         private void copyMap(View map){
             int page=host.screen,vehicle=host.vehicle.castPage();
             boolean full=host.fullMap,drive=host.roadMap.driving();
             android.view.Window window=host.settings.cast.window();
             Rect bounds=new Rect(source);
-            boolean atlas=page==0&&host.wingPage;
-            if(atlas&&(bounds.width()!=map.getWidth()||bounds.height()!=map.getHeight()
-                    ||!LightwingMotion.mapFits(bounds.width(),bounds.height(),panelHeight))){
-                // A clipped or stale map from a window hand-off must never replace the controls.
-                compose(null);return;
-            }
-            int w=atlas?LightwingArt.MAP_R-LightwingArt.MAP_L:
-                CastSize.span(bounds.width(),bounds.height(),CastSize.WIDTH,panelHeight);
-            int h=atlas?LightwingMotion.mapHeight(panelHeight):
-                CastSize.span(bounds.height(),bounds.width(),panelHeight,CastSize.WIDTH);
-            if(atlas&&fastDesktop){refreshRegion(map,window,bounds,w,h);return;}
+            int w=CastSize.span(bounds.width(),bounds.height(),CastSize.WIDTH,panelHeight);
+            int h=CastSize.span(bounds.height(),bounds.width(),panelHeight,CastSize.WIDTH);
             Bitmap target=mapBuffer!=null&&mapBuffer.getWidth()==w&&mapBuffer.getHeight()==h
                 ?mapBuffer:Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
             PixelCopy.request(window,source,target,result->{
@@ -158,7 +94,7 @@ final class DesktopFrame {
                 mapBuffer=target;
                 try{
                     if(window!=host.settings.cast.window()||page!=host.screen||vehicle!=host.vehicle.castPage()
-                        ||atlas!=(page==0&&host.wingPage)||panelHeight!=requestedHeight
+                        ||panelHeight!=requestedHeight
                         ||full!=host.fullMap||drive!=host.roadMap.driving()||map!=CastViews.map(host)
                         ||controls.quickOpen()||!mapBounds(map,source)||!bounds.equals(source)){retry();return;}
                     compose(result==PixelCopy.SUCCESS?target:null);
@@ -182,12 +118,8 @@ final class DesktopFrame {
                 if(targetWidth==0){
                     if(host.wingPage||CastLayout.secondary(host.screen,host.vehicle.castPage())){
                         View map=CastViews.map(host);
-                        // Wait once for the new geometry. Map SDK layout requests must not stall video.
-                        if(map!=null&&host.wingPage&&host.screen==0&&host.wing.mapPanel(panelHeight)){
-                            retry();return;
-                        }
                         if(map!=null&&!controls.quickOpen()&&mapBounds(map,source))copyMap(map);
-                        else{recent=null;compose(null);}
+                        else compose(null);
                         return;
                     }
                     if(panel.prepare(host,controls,pixels.getHeight(),panelHeight,null,fastDesktop)){

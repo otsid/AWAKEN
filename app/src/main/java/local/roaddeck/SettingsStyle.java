@@ -44,7 +44,7 @@ final class SettingsStyle {
     }
     void clickable(View v,Runnable task){
         v.setOnClickListener(x->task.run());v.setFocusable(true);
-        v.setForeground(PressFeedback.newLayer());
+        PressFeedback.attach(v);
     }
     TextView tab(String name,Icon icon,boolean selected,boolean rail,boolean compact,Runnable task){
         int fg=selected?onAccent:ink;

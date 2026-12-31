@@ -5,6 +5,16 @@ public final class ThunderMotionCheck {
         assert Palette.resolve(10)==Palette.THUNDER;
         assert new Palette(10,0,false,false).accent==0xffffcd5f;
         assert new Palette(4,0xff81bfff,false,false).accent==0xff81bfff;
+        for(int mode=0;mode<3;mode++){
+            DeckTiming.Dial live=DeckTiming.dial(true,false,true,1,true,mode);
+            assert ThunderMotion.enabled(true,live)==(mode!=2);
+            assert !ThunderMotion.enabled(false,live);
+        }
+        assert !ThunderMotion.enabled(true,DeckTiming.dial(true,true,true,1,true,0));
+        assert !ThunderMotion.enabled(true,DeckTiming.dial(true,false,true,0,true,0));
+        assert ThunderMotion.parked(0,false,false)&&ThunderMotion.parked(2,false,false);
+        assert !ThunderMotion.parked(3,false,false)&&!ThunderMotion.parked(0,false,true);
+        assert !ThunderMotion.parked(1,true,false);
         ThunderMotion m=new ThunderMotion();
         assert ThunderMotion.ticks(-1)==0&&ThunderMotion.ticks(0)==0;
         assert ThunderMotion.ticks(68)==35&&ThunderMotion.ticks(359)==61;

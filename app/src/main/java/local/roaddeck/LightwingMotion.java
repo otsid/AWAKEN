@@ -3,32 +3,65 @@ package local.roaddeck;
 /** Time-based dial dynamics. Only the ruler springs; the speed readout always targets the latest sample. */
 final class LightwingMotion {
     static final int DOCK=512, MID=554;
-    // Standard dashboard in 1024 x 600 coordinates. Keep the camera clear of
-    // the left column and the right-hand map controls in either orientation.
-    static final int MAP_LEFT=296, MAP_TOP=76, TOOL_X=944, SEARCH_Y=122;
-    // PixelCopy includes the live SDK attribution and controls crossing the map boundary.
-    // Fit that shared scene once, before layout, rather than stretching its pixels later.
-    static final class Viewport {
-        int left,top,width,height;
-        void fit(int w,int h,int panel){
-            width=w;height=h;
-            if(panel>0){
-                float scale=Math.min(w/1024f,h/(float)panel);
-                width=Math.round(1024*scale);height=Math.round(panel*scale);
-            }
-            left=(w-width)/2;top=(h-height)/2;
+    // Parse only explicit manoeuvres. Ambiguous notifications stay verbatim.
+    static final class Cue {
+        private static final java.util.regex.Pattern STEP=java.util.regex.Pattern.compile(
+            "^(?:前方\\s*)?(\\d{1,4}(?:\\.\\d{1,2})?)\\s*(公里|千米|米|km|m)(?:\\s*(?:后|，|,|·|：|:))?\\s*(.*)$");
+        String value="",unit="",title="",detail="";
+        int turn;
+        void set(String head,String body){
+            value=unit="";turn=0;title=head;detail=body;
+            java.util.regex.Matcher m=STEP.matcher(head);
+            if(!m.matches())return;
+            String step=m.group(3).trim();
+            boolean split=step.isEmpty();
+            if(split)step=body;
+            if(step.isEmpty()||step.contains("禁止")||step.contains("不要")||step.contains("掉头")
+                ||step.contains("左转")&&step.contains("右转"))return;
+            if(step.startsWith("左转")||step.startsWith("向左转"))turn=-1;
+            else if(step.startsWith("右转")||step.startsWith("向右转"))turn=1;
+            else if(step.startsWith("直行"))turn=2;
+            else return;
+            title=step;detail=split?"":body;
+            value=m.group(1);unit=m.group(2);
         }
-        int px(int x){return left+Math.round(width*x/1024f);}
-        int py(int value){return top+y(value,height);}
     }
-    static int mapHeight(int panel){return y(DOCK,panel)-y(MAP_TOP,panel);}
-    static boolean mapFits(int w,int h,int panel){
-        if(w<=0||h<=0||panel<=0)return false;
-        // Both edges round independently on the phone and in the encoder.
-        return Math.abs(w*(DOCK-MAP_TOP)*(double)panel-h*(1024-MAP_LEFT)*600d)
-            <=2d*((DOCK-MAP_TOP)*panel+(1024-MAP_LEFT)*600);
+    // Parametric centre and half-width of the drawn bridge (1024 x 600).
+    static float bridgeCenter(float t){
+        return (float)(512+50*Math.exp(-6*t)-20*Math.sin(5*t)*(1-t)*(1-t));
     }
-    static int cameraY(int i){return i==2?390:SEARCH_Y+(i+1)*66;}
+    static float bridgeWidth(float t){return 2+172*t;}
+    static float bridgeY(float t){return 273+143*t;}
+    static float stripeDepth(float step){return (float)Math.pow(step/9f,3.7);}
+    // Use uptime rather than counting draws. The phone and panel can render
+    // independently without advancing the waves twice or resetting at cast start.
+    static float wavePhase(long now){return now%6400L*(float)(Math.PI/3200);}
+    static boolean activeDial(boolean enabled,DeckTiming.Dial effects,int page){
+        return enabled&&effects!=DeckTiming.Dial.OFF&&page==0;
+    }
+    static boolean continuous(boolean enabled,DeckTiming.Dial effects,int page,boolean wide,int speed){
+        return activeDial(enabled,effects,page)&&(wide||speed>0);
+    }
+    private long roadTime=-1;
+    float roadPhase;
+    void road(int speed,long now,boolean enabled){
+        long dt=now-roadTime;
+        if(enabled&&speed>0&&roadTime>=0&&dt>0&&dt<1000)
+            roadPhase=(roadPhase+Math.min(dt,100)*Math.min(speed,160)/43200f)%1f;
+        roadTime=enabled&&speed>0?now:-1;
+    }
+
+    static final class Viewport {
+        int width,height;
+        void fit(int w,int h){width=w;height=h;}
+        int px(int x){return Math.round(width*x/1024f);}
+        int py(int value){return y(value,height);}
+    }
+    // Visual outline only. The whole 62 x 88 touch target remains available.
+    static float focusScale(int width,int height){
+        return Math.min(width/1024f,height/600f);
+    }
+    static final int FOCUS_X=29, FOCUS_Y=26;
     static int selectedTab(int page){return page==12?3:page==10?5:page;}
     static int cameraInset(int width,int safe,int edge){
         if(width<=safe||safe<=0)return safe;
@@ -45,10 +78,10 @@ final class LightwingMotion {
         return speed<0?76*aspect:places(speed)*standardSize(speed,aspect)*.56f*aspect;
     }
     static float speedLeft(int speed,float aspect){
-        return Math.max(65,177-(speedSpan(speed,aspect)+67*aspect)/2);
+        return 54+Math.max(0,(168-speedSpan(speed,aspect))*.15f);
     }
     static float unitLeft(int speed,float aspect){
-        return speedLeft(speed,aspect)+speedSpan(speed,aspect)+12*aspect;
+        return Math.min(237,speedLeft(speed,aspect)+speedSpan(speed,aspect)+15*aspect);
     }
     static int move(int focus,int step){return Math.floorMod(focus+step,6);}
     static int page(int index){return index==3?12:index;}

@@ -112,14 +112,14 @@ final class VehicleStrip extends LinearLayout {
             Trip tile=new Trip(i);trip[i]=tile;tile.setVisibility(GONE);
             if(i==0){
                 tile.setOnClickListener(v->a.resetTrip());tile.setFocusable(true);
-                tile.setForeground(PressFeedback.newLayer());
+                PressFeedback.attach(tile);
             }
             addView(tile,new LinearLayout.LayoutParams(0,-1,i==1?1.28f:i==3?1.22f:1.14f));
         }
         for(int i=0;i<cells.length;i++){
             Cell cell=cells[i]=new Cell(i);
             cell.setOnClickListener(v->{if(!a.roadMap.driving())(cell.id<3?bms:tyres).run();});
-            cell.setFocusable(true);cell.setForeground(PressFeedback.newLayer());
+            cell.setFocusable(true);PressFeedback.attach(cell);
             addView(cell,new LinearLayout.LayoutParams(0,-1,i==2?1.16f:i<2?1f:1.08f));
         }
         setPadding(a.dp(3),0,a.dp(3),0);

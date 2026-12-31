@@ -20,27 +20,6 @@ final class CastQuality {
         if(quiet>=60000||quiet>=30000&&now-control>=8000&&now-packet>=3000)return Video.LOST;
         return Video.WAIT;
     }
-    // The SU7 shared region includes map controls. Never keep an old region on a stalled copy.
-    static boolean canReuseMap(long ageMs){return ageMs>=0&&ageMs<MapRefresh.TIMEOUT_MS;}
-    static boolean refreshMap(long ageMs){return ageMs<0||ageMs>=33;}
-    // UI thread only. A timed-out PixelCopy can still write its own target later.
-    static final class MapRefresh {
-        static final long TIMEOUT_MS=100;
-        private long issued,pending,retryAt;
-        long begin(long now){
-            if(pending!=0||now<retryAt)return 0;
-            return pending=++issued;
-        }
-        boolean finish(long id){
-            if(id==0||id!=pending)return false;
-            pending=0;return true;
-        }
-        boolean timeout(long id,long now){
-            if(!finish(id))return false;
-            retryAt=now+1000;
-            return true;
-        }
-    }
     private final int maxFps,maxRate;
     private final boolean priority;
     private int level,slow,fast,frames;

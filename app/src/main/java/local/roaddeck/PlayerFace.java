@@ -93,7 +93,7 @@ final class PlayerFace extends ViewGroup {
     }
     private void openMusic(View v){
         v.setOnClickListener(x->{if(a.screen!=2&&!a.roadMap.driving())a.go(2);});
-        v.setForeground(PressFeedback.newLayer());
+        PressFeedback.attach(v);
     }
     PlayerFace(Main host,SeekBar progress,LinearLayout actions){
         super(host);a=host;seek=progress;links=actions;
@@ -170,11 +170,11 @@ final class PlayerFace extends ViewGroup {
         volume.setVisibility(wingMusic()?VISIBLE:GONE);
         for(View v:new View[]{art,title,artist,origin}){
             v.setClickable(value!=2);v.setFocusable(value!=2);
-            v.setForeground(value==2?null:PressFeedback.newLayer());
+            PressFeedback.attach(v,value!=2);
         }
         if(wingMusic()){
             origin.setOnClickListener(v->a.sound.wingSources());origin.setFocusable(true);
-            origin.setForeground(PressFeedback.newLayer());updateVolume();
+            PressFeedback.attach(origin);updateVolume();
         }else if(value!=2)openMusic(origin);
         requestLayout();invalidate();
     }

@@ -98,7 +98,7 @@ final class DriveDialog extends MotionDialog {
     }
     private void touch(View v,View.OnClickListener click){
         v.setOnClickListener(click);v.setFocusable(true);v.setClipToOutline(true);
-        v.setForeground(PressFeedback.newLayer());
+        PressFeedback.attach(v);
         v.setFilterTouchesWhenObscured(true);
     }
     private TextView glyph(String symbol,int color){
@@ -160,6 +160,7 @@ final class DriveDialog extends MotionDialog {
         window.getDecorView().setSystemUiVisibility(5894);
         FrameLayout scrim=new FrameLayout(a);scrim.setBackgroundColor(0xb0040810);
         scrim.setPadding(dp(inset),dp(8),dp(inset),dp(8));
+        scrim.setDefaultFocusHighlightEnabled(false);
         scrim.setOnClickListener(v->cancel());
         scrim.setOnApplyWindowInsetsListener((v,in)->{
             int left=dp(inset),right=left,top=dp(8),bottom=top;
@@ -201,7 +202,7 @@ final class DriveDialog extends MotionDialog {
                 super.onMeasure(MeasureSpec.makeMeasureSpec(max,MeasureSpec.EXACTLY),hs);
             }
         };
-        card.setOrientation(LinearLayout.VERTICAL);card.setClickable(true);card.setClipToOutline(true);
+        card.setOrientation(LinearLayout.VERTICAL);card.setClickable(true);card.setDefaultFocusHighlightEnabled(false);card.setClipToOutline(true);
         card.setPadding(side,dp(10),side,dp(12));
         card.setBackground(a.skins.surface(Palette.alpha(theme.panel,255),tint(accent,91),23,ThemeSurface.FEATURE));card.setElevation(dp(12));
         scrim.addView(card,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER));
@@ -244,7 +245,7 @@ final class DriveDialog extends MotionDialog {
                     if(scan&&old!=null&&Integer.valueOf(i).equals(old.getTag()))return old;
                     View choice=option(i);
                     if(scan)choice.setTag(i);
-                    choice.setForeground(PressFeedback.newLayer());
+                    PressFeedback.attach(choice);
                     choice.setLayoutParams(new AbsListView.LayoutParams(-1,dp(53)));return choice;
                 }
             });

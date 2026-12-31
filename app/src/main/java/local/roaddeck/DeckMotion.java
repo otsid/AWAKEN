@@ -40,7 +40,7 @@ final class DeckMotion {
         LinearLayout rows=a.box(false,0,0);
         DriveDialog panel=new DriveDialog.Builder(a).setTitle("动效设置")
             .setNeutralButton("使用说明",(dialog,index)->new DriveDialog.Builder(a).setTitle("动效说明")
-                .setMessage("沿导航栏滑动，松手选页。音乐、主题页或设备详情向右滑动返回，地图及进度条保留原操作。\n智能投屏会缩短过渡，保留 SU7 加速拖尾，完整模式还会播放背景波纹。投屏期间手机和仪表共用动画设置。"
+                .setMessage("沿导航栏滑动，松手选页。音乐、主题页或设备详情向右滑动返回，地图及进度条保留原操作。\n智能投屏会缩短过渡，保留 SU7 大仪表流动波纹和加速拖尾。完整模式显示更细密的波纹。投屏期间手机和仪表共用动画设置。"
                     +"\n低功耗模式暂停界面与主题动画，保留即时按键反馈。关闭动效不影响速度、挡位和车辆提醒。")
                 .setNegativeButton("返回",(d,i)->show()).show())
             .setView(rows).setNegativeButton("关闭",null).create();
@@ -376,12 +376,21 @@ final class DeckMotion {
         if(a.mist!=null)a.mist.parallax(0);
         clear(meter);clear(metrics);clear(player);
     }
+    // A child whose clock was stopped has no pending frame. Invalidating
+    // the container alone can reuse its old display list indefinitely.
+    void refreshDial(){
+        if(a.screen!=0||!a.dashboardActive())return;
+        if(a.wingPage)a.wing.invalidate();
+        else if(a.thunderPage)a.thunder.invalidate();
+        else if(a.mistPage&&a.mist!=null)a.mist.refreshPortrait();
+        else if(a.gauges!=null)a.gauges.invalidateArt();
+    }
     void finish(){
         cancelMusic();flight.cancel();finishLayout();
         if(nav!=null)nav.finish();
         tracking=false;stretch=0;if(selected>=0)tab=selected;
         if(rail!=null)rail.invalidate();
-        redraw();
+        redraw();refreshDial();
     }
     private final Paint accent=new Paint(Paint.ANTI_ALIAS_FLAG);
     void trim(Canvas c,float w,float h){

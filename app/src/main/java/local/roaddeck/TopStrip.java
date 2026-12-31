@@ -44,7 +44,7 @@ final class TopStrip {
             TextView logo=a.label("AWAKEN",15,Main.WHITE);
             a.skins.font(logo,1);a.skins.icon(logo,9,Main.MINT,26);
             logo.setCompoundDrawablePadding(a.dp(6));logo.setContentDescription("AWAKEN");logo.setHorizontallyScrolling(false);
-            logo.setForeground(PressFeedback.newLayer());logo.setOnClickListener(v->{a.showHome();});
+            PressFeedback.attach(logo);logo.setOnClickListener(v->{a.showHome();});
             logo.setOnLongClickListener(v->{if(!a.roadMap.driving())a.go(10);return true;});
             logo.setBackground(new BarSurface(a,BarSurface.BRAND));
             logo.setPadding(a.dp(tight?6:11),0,a.dp(tight?6:11),0);
@@ -63,7 +63,7 @@ final class TopStrip {
         a.status=new LocationLabel(a);
         a.status.setText("定位");a.skins.text(a.status,Main.SOFT);
         a.skins.icon(a.status,10,Main.MINT,16);
-        a.status.setForeground(PressFeedback.newLayer());a.status.setOnClickListener(v->a.enable());
+        PressFeedback.attach(a.status);a.status.setOnClickListener(v->a.enable());
         a.status.setOnLongClickListener(v->{a.hub.details();return true;});
         a.status.setHorizontallyScrolling(false);a.status.setIncludeFontPadding(false);
         root.addView(a.status,new LinearLayout.LayoutParams(0,-1,1));
@@ -110,7 +110,7 @@ final class TopStrip {
         return plugged!=0&&state==BatteryManager.BATTERY_STATUS_CHARGING;
     }
     private void styleKey(TextView t,int role){
-        t.setFocusable(true);t.setForeground(PressFeedback.newLayer());
+        t.setFocusable(true);PressFeedback.attach(t);
         t.setBackground(new BarSurface(a,role));
         t.setHorizontallyScrolling(false);t.setIncludeFontPadding(false);
         t.setPadding(a.dp(7),0,a.dp(7),0);

@@ -36,7 +36,7 @@ final class DirectorySheet extends MotionDialog {
     private TextView key(String label,Runnable tap){
         TextView v=text(label,15,Main.WHITE);v.setGravity(Gravity.CENTER);v.setFocusable(true);
         v.setBackground(bg(0x19ffffff,16));v.setOnClickListener(k->tap.run());
-        v.setForeground(PressFeedback.newLayer());return v;
+        PressFeedback.attach(v);return v;
     }
     DirectorySheet(Main host,String title,boolean nested,Runnable back,Runnable close,Runnable refresh){
         super(host,android.R.style.Theme_Material_NoActionBar_Fullscreen);
@@ -116,7 +116,7 @@ final class DirectorySheet extends MotionDialog {
                     tile.removeAllViews();tile.setLayoutParams(new AbsListView.LayoutParams(-1,height));
                     tile.setBackground(bg(hero?0xff181d29:0x13ffffff,hero?22:15));tile.setClipToOutline(true);
                     tile.setContentDescription((entry.isBrowsable()?"打开目录 ":"播放歌曲 ")+name);
-                    tile.setForeground(PressFeedback.newLayer());
+                    PressFeedback.attach(tile);
                     int kind=name.contains("推荐")?0:name.contains("我的")||name.contains("喜欢")?3:
                         name.contains("电台")||name.contains("播客")?2:name.contains("歌单")?1:i%4;
                     LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);

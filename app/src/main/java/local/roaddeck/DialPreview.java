@@ -20,7 +20,7 @@ final class DialPreview extends View {
     private boolean manual;
     DialPreview(Main a,Palette p){
         super(a);theme=p;owner=a;
-        wing=p.id==Palette.WING?new LightwingArt():null;
+        wing=p.id==Palette.WING?new LightwingArt(a.getAssets()):null;
         sample=wing==null?null:LightwingArt.demo();
         thunder=p.id==Palette.THUNDER?new ThunderHome(a,null,null):null;
         dusk=p.id==Palette.DUSK?new DuskDial():null;
@@ -36,7 +36,7 @@ final class DialPreview extends View {
             sample.power=sample.watts<0?"-1.02 kW":sample.watts>2000?"4.68 kW":"1.35 kW";
             sample.day=manual?owner.prefs.getBoolean("wing.day",false):t>=10.5f;
             sample.single=owner.prefs.getBoolean("wing.stars",false);
-            wing.draw(c,width,height,sample,manual||t>=3,elapsed,moving,null);
+            wing.draw(c,width,height,sample,manual||t>=3,elapsed,moving);
             return;
         }
         if(thunder!=null){

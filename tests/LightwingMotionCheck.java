@@ -4,7 +4,7 @@ import static local.roaddeck.LightwingMotion.*;
 
 public final class LightwingMotionCheck {
     private static void check(boolean ok){if(!ok)throw new AssertionError();}
-    public static void main(String[] args){
+    public static void main(String[] args) throws Exception{
         check(Palette.resolve(11)==Palette.WING&&Palette.COLORS[11]==0xff57dce6);
         check("SU7座舱".equals(Palette.NAMES[Palette.WING])&&"SU7".equals(Palette.TAGS[Palette.WING]));
         for(int mode=0;mode<3;mode++)for(int style=0;style<3;style++){
@@ -13,10 +13,24 @@ public final class LightwingMotionCheck {
                 DeckTiming.Dial effects=DeckTiming.dial(master,low,theme,style,casting,mode);
                 boolean active=master&&!low&&theme&&style!=0&&(!casting||mode!=2);
                 check((effects!=DeckTiming.Dial.OFF)==active);
-                check((effects==DeckTiming.Dial.ACCELERATION)==(active&&casting&&mode==0));
+                for(int speed:new int[]{-1,0,46}){
+                    check(continuous(true,effects,0,true,speed)==active);
+                    check(continuous(true,effects,0,false,speed)==(active&&speed>0));
+                    check(!continuous(false,effects,0,true,speed));
+                    check(!continuous(true,effects,1,true,speed));
+                }
+                check((effects==DeckTiming.Dial.SMART)==(active&&casting&&mode==0));
             }
         }
         DeckTiming.Dial smart=DeckTiming.dial(true,false,true,1,true,0);
+        check(activeDial(true,smart,0)&&!activeDial(false,smart,0));
+        check(!activeDial(true,DeckTiming.Dial.OFF,0));
+        check(!activeDial(true,smart,1));
+        for(long now:new long[]{0,1600,3200,4800,6399,123456789012L}){
+            float a=wavePhase(now);
+            check(a>=0&&a<2*Math.PI&&a==wavePhase(now+6400));
+            check(a!=wavePhase(now+16)&&a!=wavePhase(now+33));
+        }
         LightwingMotion slow=new LightwingMotion();
         for(int km=0;km<=4;km++){
             long t=km*1000;
@@ -110,34 +124,49 @@ public final class LightwingMotionCheck {
         for(int[] size:new int[][]{{3168,1440},{2400,1080},{1920,1080},{1024,600},{1024,488},{1024,480},{1280,960}}){
             Viewport v=new Viewport();
             int w=size[0],h=size[1];
-            for(int panel:new int[]{600,488,480,600}){
-                v.fit(w,h,panel);
-                check(v.left>=0&&v.top>=0&&v.width<=w&&v.height<=h);
-                check(v.width==w||v.height==h);
-                check(Math.abs(2*v.left+v.width-w)<=1&&Math.abs(2*v.top+v.height-h)<=1);
-                check(Math.abs(v.width*panel-v.height*1024)<=512);
-                int mw=v.px(1024)-v.px(MAP_LEFT),mh=v.py(DOCK)-v.py(MAP_TOP);
-                check(mapFits(mw,mh,panel)&&!mapFits(mw-30,mh,panel)&&!mapFits(mw,mh-30,panel));
-                check(mapFits(1024-MAP_LEFT,mapHeight(panel),panel));
-                check(Math.abs((v.px(TOOL_X)-v.px(MAP_LEFT))*728f/mw-(TOOL_X-MAP_LEFT))<2);
-                for(int y:new int[]{SEARCH_Y,cameraY(0),cameraY(1),cameraY(2),459})
-                    check(Math.abs((v.py(y)-v.py(MAP_TOP))*mapHeight(panel)/(float)mh
-                        -(y(y,panel)-y(MAP_TOP,panel)))<2);
-                check(Math.abs(aspect(v.width,v.height)-aspect(1024,panel))<.002f);
+            v.fit(w,h);
+            check(v.px(0)==0&&v.px(1024)==w&&v.py(600)==h&&v.py(0)==0);
+            for(int i=0;i<6;i++){
+                float u=focusScale(w,h);
+                int cx=v.px(tab(i)),cy=v.py(MID);
+                check(cy-(FOCUS_Y+3)*u>v.py(DOCK)&&cy+(FOCUS_Y+3)*u<h);
+                check(cx-FOCUS_X*u>v.px(tab(i)-31)&&cx+FOCUS_X*u<v.px(tab(i)+31));
             }
-            v.fit(w,h,0);
-            check(v.left==0&&v.top==0&&v.width==w&&v.height==h);
-            if(w==3168)check(!mapFits(v.px(1024)-v.px(MAP_LEFT),v.py(DOCK)-v.py(MAP_TOP),600));
-            float f=aspect(size[0],size[1]);
-            for(int km:new int[]{-1,0,9,10,99,100,199}){
-                check(speedLeft(km,f)>=65&&unitLeft(km,f)>speedLeft(km,f)+speedSpan(km,f));
-                check(unitLeft(km,f)+50*f<=MAP_LEFT+16);
+            float f=aspect(w,h);
+            for(int km:new int[]{-1,0,9,10,46,99,100,199}){
+                check(speedLeft(km,f)>=54&&unitLeft(km,f)>speedLeft(km,f)+speedSpan(km,f));
+                check(unitLeft(km,f)+56*f<311);
             }
         }
-        check(!mapFits(0,0,600)&&!mapFits(728,436,0)&&!mapFits(728,436,488));
-        check(mapHeight(600)==436&&mapHeight(488)==354&&mapHeight(480)==349);
-        check(SEARCH_Y-32>76&&cameraY(2)+32<440&&cameraY(2)-28>360);
-        for(int i=0;i<3;i++)check(cameraY(i)-(i==0?SEARCH_Y:cameraY(i-1))>=64);
+        Cue q=new Cue();
+        q.set("300 米后右转进入滨海大道","14:46 到达");
+        check(q.turn==1&&"300".equals(q.value)&&"米".equals(q.unit)&&"14:46 到达".equals(q.detail));
+        q.set("前方 1.2 公里","向左转");check(q.turn==-1&&q.detail.isEmpty());
+        q.set("45m后直行","");check(q.turn==2);
+        for(String text:new String[]{"","右转","200 米后禁止左转","2公里后右转再左转","50米后掉头","还剩6公里"}){
+            q.set(text,"");check(q.turn==0&&q.title.equals(text)&&q.value.isEmpty());
+        }
+        for(int i=0;i<=64;i++){
+            float t=i/64f;
+            check(bridgeCenter(t)-bridgeWidth(t)>298&&bridgeCenter(t)+bridgeWidth(t)<710);
+        }
+        check(bridgeCenter(0)==562&&bridgeY(0)==273&&bridgeY(1)==416);
+        check(Math.abs(bridgeCenter((391-273)/143f)-512)<1);
+        for(int i=0;i<=100;i++){
+            float t=i/100f,x=bridgeCenter(t),w=bridgeWidth(t);
+            check(x-w>310&&x+w<705);
+            check(stripeDepth(i*.1f)<stripeDepth(i*.1f+.4f));
+            if(bridgeY(t)>=332)check(x-.412f*w<485&&x+.412f*w>539);
+        }
+        check(bridgeY(stripeDepth(10.23f))>437);
+        check(bridgeY(stripeDepth(.63f))<273.1f);
+        LightwingMotion road=new LightwingMotion();
+        road.road(60,0,true);road.road(60,80,true);
+        float first=road.roadPhase;check(first>0);
+        road.road(60,80,true);road.road(0,90,true);road.road(0,150,true);
+        road.road(60,220,false);road.road(60,330,true);check(road.roadPhase==first);
+        road.road(60,410,true);check(Math.abs(road.roadPhase-2*first)<.001f);
+        for(int k=0;k<500;k++){road.road(140,440+k*45,true);check(road.roadPhase>=0&&road.roadPhase<1);}
         for(int height:new int[]{480,488,600}){
             check(y(DOCK,height)>y(502,height)&&y(MID,height)<height-29&&y(600,height)==height);
             for(int i=0;i<6;i++){
@@ -145,6 +174,6 @@ public final class LightwingMotionCheck {
                 check(move(i,1)==(i+1)%6&&move(i,-1)==(i+5)%6);
             }
         }
-        System.out.println("SU7: three sizes, six targets, spring/roll, acceleration trails and signed power passed");
+        System.out.println("SU7: skyline, road speed, navigation cues, three sizes, six targets, spring/roll, acceleration trails and signed power passed");
     }
 }

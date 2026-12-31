@@ -35,9 +35,12 @@ final class RideData {
                     Point a=points.get(i);
                     reduced.add(i>0&&points.get(i-1).start?new Point(a.lat,a.lon,true):a);
                 }
+                // The final odd point has no retained successor in this batch.
+                // Carry its segment boundary forward for drawing only, after measuring.
+                if(points.get(points.size()-1).start&&!p.start)p=new Point(lat,lon,true);
                 points.clear();points.addAll(reduced);step=Math.min(step*2,1<<20);
             }
-            if(gap||count%step==0)points.add(p);
+            if(p.start||count%step==0)points.add(p);
             count++;gap=false;last=p;
         }
         List<Point> finish(){
@@ -74,7 +77,8 @@ final class RideData {
             if(t.matches("[0-9]{13}"))return Long.parseLong(t);
             if(t.isEmpty())return 0;
             if(t.matches("[0-9]{14}"))
-                return LocalDateTime.parse(t,DateTimeFormatter.ofPattern("yyyyMMddHHmmss",Locale.ROOT))
+                return LocalDateTime.parse(t,DateTimeFormatter.ofPattern("uuuuMMddHHmmss",Locale.ROOT)
+                        .withResolverStyle(java.time.format.ResolverStyle.STRICT))
                         .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
             t=t.replace(' ','T');
             try{return Instant.parse(t).toEpochMilli();}

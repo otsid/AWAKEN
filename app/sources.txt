@@ -133,6 +133,7 @@ ThemeType.java
 ThunderHome.java
 ThunderMotion.java
 LightwingArt.java
+LightwingCity.java
 LightwingMotion.java
 LightwingHome.java
 TireLog.java

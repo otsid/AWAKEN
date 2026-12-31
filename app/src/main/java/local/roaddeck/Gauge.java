@@ -67,6 +67,7 @@ final class Gauge extends ViewGroup {
         addView(a.trip);a.buildGuidance(this);
         duskPanel=new View(a);
         duskPanel.setContentDescription("暮光 · 切换功率曲线和音乐");
+        PressFeedback.attach(duskPanel);
         duskPanel.setOnClickListener(v->wide.nextPanel());
         addView(duskPanel);
         mode=new ModeBadge(a);addView(mode);

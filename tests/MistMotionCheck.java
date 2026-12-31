@@ -35,6 +35,12 @@ public final class MistMotionCheck {
                 assert !m.active()&&m.frame(23000,-1,true)==0;
                 assert m.frame(23100,80,false)==0&&!m.active();
                 assert m.frame(24000,0,true)==0;
+                // Re-enable with the same speed, without another reading.
+                m.frame(24100,speed,true);
+                assert m.frame(24160,speed,true)>0;
+                assert m.frame(24200,speed,false)==0&&!m.active();
+                m.frame(24300,speed,true);
+                assert m.frame(24360,speed,true)>0;
             }
         }
         MistMotion m=new MistMotion();

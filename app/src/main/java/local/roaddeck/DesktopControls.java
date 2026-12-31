@@ -339,15 +339,17 @@ final class DesktopControls {
                 p.setColor(0xffc5d2d6);p.setTextSize(19);
                 c.drawText("↑ ↓  选择       SET  进入       BACK  返回",0,178,p);
             }else if(a.screen==0){
-                if(ae5&&a.wingPage)a.wing.castFocus(focus,bounds,h);
-                else if(ae5)a.mist.castFocus(focus,bounds,h);
+                if(a.wingPage){
+                    u=a.wing.focusBounds(focus,bounds,ae5?h:0);
+                    if(!ae5)a.background.offsetDescendantRectToMyCoords(a.wing,bounds);
+                }else if(ae5)a.mist.castFocus(focus,bounds,h);
                 else{
                     View v=a.castTarget(focus);
                     if(v==null||!v.isShown())v=a.background;
                     v.getDrawingRect(bounds);
                     if(v!=a.background)a.background.offsetDescendantRectToMyCoords(v,bounds);
                 }
-                bounds.inset((int)(2*u),(int)(2*u));
+                if(!a.wingPage)bounds.inset((int)(2*u),(int)(2*u));
                 p.setStyle(Paint.Style.STROKE);p.setColor(0xda141a23);p.setStrokeWidth(6*u);
                 int slot=ae5?1:0;
                 RectF box=last[slot],origin=from[slot];

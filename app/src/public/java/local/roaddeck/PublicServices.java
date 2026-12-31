@@ -67,6 +67,7 @@ final class AmapFix {
 
 /** Reuse the header slot as a navigation shortcut. */
 final class Weather {
+    String currentTemperature(){return "";}
     final TextView normal,mist,thunder;
     Weather(Main a){normal=link(a);mist=link(a);thunder=link(a);}
     private TextView link(Main a){
