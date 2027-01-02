@@ -70,10 +70,12 @@ final class GearArt {
                 label(c,name,21,w-8,y,25,bright,0);
                 break;
             case Palette.MIST:
-                // Keep the brown dial exposed. A small enamel line carries the mode color.
-                label(c,name,4,w-4,y-2,25,0xfffff9f0,0);
-                float half=Math.min(w*.33f,34);
-                c.drawRoundRect(w/2-half,34,w/2+half,37,1.5f,1.5f,fill(bright));
+                int enamel=mode==DriveMode.SPORT?0xffff6956:bright;
+                c.drawRoundRect(1,3,w-1,37,10,10,fill(0xe6211c18));
+                c.drawRoundRect(1,3,w-1,37,10,10,stroke(Palette.alpha(enamel,135),1.2f));
+                slash(c,15,13,27,4,5,enamel);
+                slash(c,22,13,27,4,5,enamel);
+                label(c,name,30,w-8,y,21,enamel,0);
                 break;
             case Palette.DOOM:
                 // Recessed metal plate with two pinned ends and an illuminated lower seam.

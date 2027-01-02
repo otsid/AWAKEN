@@ -32,9 +32,9 @@ final class CastRenderer {
     private Bitmap landscape;
 
     void draw(Canvas canvas,CastLayout layout,CastPage data,Palette palette,Bitmap surface){
-        draw(canvas,layout,data,palette,surface,null);
+        draw(canvas,layout,data,palette,surface,null,null);
     }
-    void draw(Canvas canvas,CastLayout layout,CastPage data,Palette palette,Bitmap surface,Shell wing){
+    void draw(Canvas canvas,CastLayout layout,CastPage data,Palette palette,Bitmap surface,Shell wing,MistHome mist){
         c=canvas;p=data;theme=palette;map=surface;
         w=layout.w;h=layout.h;fg=theme.tint(0xfffffaf1);muted=theme.muted;accent=theme.settingsAccent();
         paper=theme.id==Palette.MIST?0xfffffcf7:Palette.alpha(theme.panel,255);
@@ -50,7 +50,7 @@ final class CastRenderer {
             }else{
                 c.drawColor(theme.base);
                 c.clipRect(0,0,WIDTH,layout.bottom);
-                if(!layout.fullscreen)shell(layout);
+                if(!layout.fullscreen)shell(layout,mist);
                 c.translate(layout.x,layout.y);
             }
             c.clipRect(0,0,w,h);
@@ -118,7 +118,22 @@ final class CastRenderer {
         if(radius>0)c.restore();
         return true;
     }
-    private void shell(CastLayout l){
+    private void shell(CastLayout l,MistHome mist){
+        if(mist!=null)mist.castShell(c,l);
+        else rail(l);
+        long now=System.currentTimeMillis();
+        if(minute!=now/60000){minute=now/60000;clock=time.format(new java.util.Date(now));}
+        float y=l.y*.49f;
+        word(clock,45+l.x,y,26,90,fg,true);
+        word(Palette.TAGS[theme.id],l.x+177,y,17,138,accent,true);
+        word(p.fix,510,y,17,256,muted,false);
+        word(p.speed+"  km/h",743,y,20,152,fg,true);
+        if(mist==null){
+            symbol(9,870,y,23,accent);
+            word("控制中心",941,y,18,110,fg,true);
+        }
+    }
+    private void rail(CastLayout l){
         int active;
         switch(p.kind){
             case NAV:case MAP:case DRIVE:active=1;break;
@@ -135,15 +150,6 @@ final class CastRenderer {
             symbol(glyph[i],x,y-11,slot*.31f,color);
             word(names[i],x,y+slot*.19f,17,70,color,on);
         }
-        long now=System.currentTimeMillis();
-        if(minute!=now/60000){minute=now/60000;clock=time.format(new java.util.Date(now));}
-        float y=l.y*.49f;
-        word(clock,45+l.x,y,26,90,fg,true);
-        word(Palette.TAGS[theme.id],l.x+177,y,17,138,accent,true);
-        word(p.fix,510,y,17,256,muted,false);
-        word(p.speed+"  km/h",743,y,20,152,fg,true);
-        symbol(9,870,y,23,accent);
-        word("控制中心",941,y,18,110,fg,true);
     }
     private void row(Cells cells,int first,int count,int x,int y,int width,int height){
         for(int i=0;i<count&&first+i<cells.size;i++){

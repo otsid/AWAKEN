@@ -2,6 +2,84 @@ package local.roaddeck;
 
 public final class WheelSpeedCheck {
     private static final WheelSpeed DIRECT=new WheelSpeed(1,1500,1,1);
+    private static void block(WheelSpeed.Learning l,int start,float mps,int rpm){
+        for(int i=0;i<5;i++){
+            long t=(start+i)*1000L;
+            l.observe(t,t-50,mps,6,.3f,t-100,rpm);
+            l.observe(t,t-50,mps,6,.3f,t-100,rpm);
+        }
+    }
+    private static void learning(){
+        WheelSpeed smart=WheelSpeed.OFF.withMode(WheelSpeed.LEARN);
+        assert smart.mode==WheelSpeed.LEARN&&!smart.valid();
+        assert DIRECT.withMode(WheelSpeed.LEARN).display(30,400,100,3000)==-1;
+        assert DIRECT.withMode(WheelSpeed.LEARN).withMode(WheelSpeed.MOTOR).estimate(400)==36;
+        for(float bad:new float[]{0,-1,Float.NaN,Float.POSITIVE_INFINITY,2})assert !new WheelSpeed.Learning(bad).ready();
+        WheelSpeed.Learning l=new WheelSpeed.Learning(0);
+        for(int i=1;i<=21;i+=5)block(l,i,5,360);
+        assert !l.ready()&&l.display(360,0,3000)==-1; // one range cannot validate a ratio
+        block(l,26,10,720);
+        assert l.ready()&&l.display(600,2999,3000)==30;
+        assert l.display(0,0,3000)==0&&l.display(600,3000,3000)==-1;
+        assert l.display(600,-1,3000)==-1&&l.display(600,6999,7000)==30;
+        for(int bad:new int[]{-1,65535,10000})assert l.display(bad,0,3000)==-1;
+        l=new WheelSpeed.Learning(l.factor());
+        assert l.display(900,0,3000)==45;
+        float original=l.factor();
+        block(l,31,5.1f,360);block(l,36,10.2f,720);block(l,41,5.1f,360);
+        assert l.factor()>original&&l.factor()<=original*1.00501;
+        block(l,46,10,1200);assert !l.ready()&&l.pending(); // large repeated disagreement -> GPS
+        l=new WheelSpeed.Learning(l.factor(),l.pending());
+        assert l.pending()&&l.display(1200,0,3000)==-1;
+        l.observe(50500,50500,10,40,.3f,50500,720);
+        assert l.pending();
+        block(l,51,10,720);assert l.ready()&&!l.pending();
+        block(l,56,5,600);block(l,61,10,1200);block(l,66,5,600);
+        assert !l.ready()&&!l.pending()&&l.factor()==0; // never jump directly to a different scale
+        // A transient at the start of each group cannot impersonate two speed ranges.
+        l=new WheelSpeed.Learning(0);
+        for(int i=0;i<15;i++){
+            long t=(i+1)*1000L;
+            float mps=i%5==0?(i<10?28.8f:31.2f):30;
+            l.observe(t,t,mps,4,.3f,t,Math.round(mps*72));
+        }
+        assert !l.ready();
+        block(l,16,10,720);assert l.ready();
+        // A stop, signal loss or disconnect invalidates the partial group.
+        l=new WheelSpeed.Learning(0);
+        block(l,1,5,360);block(l,6,10,720);
+        for(int i=11;i<=15;i++){
+            long t=i*1000L;
+            if(i==14)l.interrupt();
+            l.observe(t,t,10,5,.3f,t,720);
+        }
+        assert !l.ready();
+        block(l,16,10,720);assert l.ready();
+        l=new WheelSpeed.Learning(0);
+        for(int i=1;i<=50;i++){
+            long t=i*1000L;int rpm=i<25?360:720;float speed=i<25?5:10;
+            l.observe(t,t,speed,20,.2f,t,rpm);
+            l.observe(t,t,speed,4,2,t,rpm);
+            l.observe(t,t,speed,4,.2f,t-1100,rpm);
+            l.observe(t,t,Float.NaN,4,.2f,t,rpm);
+            l.observe(t,t,speed,4,.2f,t,0);
+        }
+        assert !l.ready();
+        for(int i=51;i<90;i++){
+            long t=i*1000L;
+            l.observe(t,t,i%2==0?5:10,5,.2f,t,i%2==0?360:720);
+        }
+        assert !l.ready();
+        block(l,91,5,360);block(l,96,10,720);block(l,101,5,900);
+        assert !l.ready(); // slip or changed gearing
+        l=new WheelSpeed.Learning(0);
+        for(int i=1;i<=15;i++){
+            long t=i*5000L;int multiple=i<=10?1:2;
+            l.observe(t,t,5*multiple,5,.2f,t-300,12000*multiple);
+        }
+        assert l.ready()&&l.display(20000,0,3000)==30;
+        System.out.println("GPS learning: speed ranges, unstable data, eRPM, fallback, bounded updates and restart passed");
+    }
     private static void calibration(){
         WheelSpeed.Calibration c=new WheelSpeed.Calibration();
         for(int i=1;i<=8;i++){
@@ -113,7 +191,7 @@ public final class WheelSpeedCheck {
                 new WheelSpeed(1,3001,1,1),new WheelSpeed(1,1500,Float.NaN,1),
                 new WheelSpeed(1,1500,0,1),new WheelSpeed(1,1500,1,0),new WheelSpeed(1,1500,1,101)})
             assert p.mode==0&&p.display(-1,400,0,3000)==-1;
-        calibration();corrections();device();
+        calibration();corrections();device();learning();
         System.out.println("Wheel speed: RPM/eRPM, device speed, correction, expiry, GPS pairing and repeat calibration passed");
     }
 }

@@ -143,8 +143,11 @@ final class BluetoothPanel extends MotionDialog {
                 return;
             }
             String adv=vehicleNames.get(device);
-            if(adv!=null&&a.vehicle.candidate(0,device,adv,""))choose(0,device,adv);
-            else if(adv!=null&&a.vehicle.candidate(1,device,adv,""))choose(1,device,adv);
+            String address=adv==null?"":VehicleBinding.address(device.getAddress());
+            EspModel board=address.isEmpty()?null:a.vehicle.recommendation(0,address,adv);
+            EspModel motor=address.isEmpty()?null:a.vehicle.recommendation(1,address,adv);
+            if(board!=null)choose(0,device,adv,board);
+            else if(motor!=null)choose(1,device,adv,motor);
             else new DriveDialog.Builder(a).setTitle(titleText)
                 .setMessage("普通蓝牙设备请在系统蓝牙中管理。车辆设备请从对应的车辆连接页绑定，已改名的设备可按蓝牙地址查找。")
                 .setNegativeButton("返回",null).setPositiveButton("系统蓝牙",(d,i)->a.hub.bluetooth()).show();
@@ -153,11 +156,11 @@ final class BluetoothPanel extends MotionDialog {
         motion(root,null,-8);setContentView(root);w.setLayout(-1,-1);
         w.getDecorView().setSystemUiVisibility(5894);
     }
-    private void choose(int which,BluetoothDevice device,String text){
+    private void choose(int which,BluetoothDevice device,String text,EspModel model){
         if(!acceptsInput()||!a.visible||a.roadMap.driving()||!a.vehicle.allowed())return;
         if(which==1&&a.vehicle.controller.capture.active()){a.tell("控制器正在读取，请先停止");return;}
         dismiss();a.vehicle.openMetric(which);
-        a.vehicle.confirmDevice(which,device,text,"");
+        a.vehicle.chooseModel(which,device,text,model);
     }
     @Override public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
@@ -306,7 +309,7 @@ final class BluetoothPanel extends MotionDialog {
                         String adv=result.getScanRecord()==null?null:result.getScanRecord().getDeviceName();
                         String display=name(d,adv);
                         // Discovery is general-purpose. Restrict vehicle actions only on selection.
-                        if(result.isConnectable())vehicleNames.put(d,display);
+                        if(result.isConnectable()||EspModel.suggest(0,adv)==EspModel.find(0,109))vehicleNames.put(d,display);
                         found.put(d,display+"  ·  "+suffix(d)+"  ·  "+result.getRssi()+" dBm");update();
                     });
                 }

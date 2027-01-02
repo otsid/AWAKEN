@@ -35,6 +35,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   return ShellPolicy.cameraGap(dialCamera.right,x);
  }
  Weather weather;
+ MessageBanner messages;
  MistHome mist; boolean mistPage;
  LightwingHome wing; boolean wingPage;
  ThunderHome thunder; boolean thunderPage;
@@ -71,6 +72,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   LinearLayout root=box(false,0,0);background=root;
   root.setBackground(skins.art.wall(skins.colors,null));skins.loadPhoto();
   setContentView(root);immersive();
+  messages=new MessageBanner(this);
   root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
    if(r-l!=or-ol||b-t!=ob-ot)v.requestApplyInsets();
   });
@@ -221,6 +223,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
    if(screen==2&&i!=2)sound.leaveMusic();
    if(screen==12&&i!=12)vehicle.leave();
    int previous=screen;
+   if(i!=0)messages.clear();
    screen=i;
    if(i==1)refreshMap();
    boolean home=i==0;
@@ -571,6 +574,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
  @Override public void onBackPressed(){back();}
  private Bitmap wingRecord;
  Bitmap vinyl(){
+  if(skins.colors.id==Palette.MIST&&!skins.colors.photo&&mist!=null&&mist.sleeve()!=null)return mist.sleeve();
   if(skins.colors.id==Palette.WING&&!skins.colors.photo){
    if(wingRecord==null)wingRecord=LightwingArt.record();
    return wingRecord;
@@ -709,10 +713,10 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
  }
  public static class Listener extends android.service.notification.NotificationListenerService {
   @Override public void onListenerConnected(){Guidance.connected(this);}
-  @Override public void onListenerDisconnected(){Guidance.disconnected(this);}
-  @Override public void onDestroy(){Guidance.disconnected(this);super.onDestroy();}
-  @Override public void onNotificationPosted(android.service.notification.StatusBarNotification item){Guidance.posted(item);}
-  @Override public void onNotificationRemoved(android.service.notification.StatusBarNotification item){Guidance.removed(item);}
+  @Override public void onListenerDisconnected(){Guidance.disconnected(this);MessageBanner.disconnected();}
+  @Override public void onDestroy(){Guidance.disconnected(this);MessageBanner.disconnected();super.onDestroy();}
+  @Override public void onNotificationPosted(android.service.notification.StatusBarNotification item){Guidance.posted(item);MessageBanner.posted(item);}
+  @Override public void onNotificationRemoved(android.service.notification.StatusBarNotification item){Guidance.removed(item);MessageBanner.removed(item);}
  }
  TextView guideSource,guideHead,guideBody,compactHint;
  ViewFlipper guidePanel;
@@ -814,7 +818,17 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
    pen.setColor(WHITE);c.drawCircle(x,y,dot,pen);
   }
  }
- boolean allowed(){return getSystemService(android.app.NotificationManager.class).isNotificationListenerAccessGranted(new ComponentName(this,Listener.class));}
+ boolean allowed(){
+  ComponentName listener=new ComponentName(this,Listener.class);
+  try{
+   if(Build.VERSION.SDK_INT>=27)return getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(listener);
+   // Android 8.0 has no NotificationManager query. Match the exact service in either edition.
+   String enabled=Settings.Secure.getString(getContentResolver(),"enabled_notification_listeners");
+   if(enabled!=null)for(String entry:enabled.split(":"))
+    if(listener.equals(ComponentName.unflattenFromString(entry)))return true;
+  }catch(SecurityException denied){return false;}
+  return false;
+ }
  void connect(){if(allowed()){tell("播放控制已授权");return;}new DriveDialog.Builder(this).setTitle("显示正在播放的歌曲").setMessage("系统的通知使用权允许访问通知内容。音乐控制只查询媒体会话。导航提示须另行开启，开启后才处理地图的导航通知。授权可随时撤销，不影响地图使用。").setPositiveButton("前往设置",(d,i)->open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))).setNegativeButton("暂不",null).show();}
  protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
@@ -849,6 +863,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   Guidance.detach(this);showGuide(null);super.onStop();
  }
  void suspendDashboard(){
+  messages.detach();
   roadMap.foreground(false);hub.suspend();
   vehicle.suspend();roadMap.stopForeground();
   timer.removeCallbacks(refresh);sound.detach();
@@ -863,6 +878,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   }
  }
  @Override protected void onDestroy(){
+  messages.detach();
   if(settings!=null){settings.web.stop();settings.car.destroy();settings.cast.stop();}
   for(MotionDialog dialog:new ArrayList<>(dialogs))dialog.dismiss();
   if(mist!=null)mist.release();
@@ -916,7 +932,7 @@ public class Main extends Activity implements LocationListener, Guidance.Consume
   desktop.bluetoothVisibility(true);
   sound.discover();sound.startWatching();apps.invalidateIndex();if(screen==4)apps.show();
   sound.playerPageResumed();
-  refreshMap();syncGuide();timer.removeCallbacks(refresh);timer.post(refresh);
+  refreshMap();syncGuide();messages.sync();timer.removeCallbacks(refresh);timer.post(refresh);
   settings.cast.resumed();
  }
  @Override protected void onPause(){

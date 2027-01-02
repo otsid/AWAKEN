@@ -67,6 +67,7 @@ final class PlatformHub {
     private int motionSource=-1,shownSpeed=-1;
     private void resetMotion(){
         motion.reset();motionTime=-1;motionSource=-1;shownSpeed=-1;anchor=null;
+        if(a.vehicle!=null)a.vehicle.wheel.interruptLearning();
         a.prev=null;
     }
     boolean riding(){return motion.moving()&&shownSpeed>0;}
@@ -93,9 +94,12 @@ final class PlatformHub {
             shownSpeed=motion.observe(sample.time,fix.getSpeed(),error,fix.getAccuracy(),delta);
             comparisonKmh=fix.isFromMockProvider()||shownSpeed<0?-1:fix.getSpeed()*3.6;
             if(motion.replaceAnchor())anchor=new Location(fix);
-            if(a.vehicle!=null&&motion.moving()&&!fix.isFromMockProvider())
-                a.vehicle.wheel.gps(now,sample.time,fix.getSpeed(),fix.getAccuracy(),
-                    fix.hasSpeedAccuracy()?fix.getSpeedAccuracyMetersPerSecond():0);
+            if(a.vehicle!=null){
+                if(motion.moving()&&!fix.isFromMockProvider())
+                    a.vehicle.wheel.gps(now,sample.time,fix.getSpeed(),fix.getAccuracy(),
+                        fix.hasSpeedAccuracy()?fix.getSpeedAccuracyMetersPerSecond():0);
+                else a.vehicle.wheel.interruptLearning();
+            }
             if(shownSpeed>0&&motion.moving())a.record(fix);
             else a.prev=null;
         }

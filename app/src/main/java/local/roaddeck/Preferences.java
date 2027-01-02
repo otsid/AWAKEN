@@ -37,7 +37,7 @@ final class Preferences {
         }
     }
     private boolean compact;
-    private TextView home,gps,fusion,map,embedded,guide,play,motion;
+    private TextView home,gps,fusion,map,embedded,guide,play,motion,messages;
     final AmapWebPage web;
     private TextView webState;
     final CastPanel cast;
@@ -103,7 +103,10 @@ final class Preferences {
             set(guide,!a.prefs.getBoolean("guideConsent",false)?"已关闭":a.allowed()?"已开启":"待授权");
             set(gps,a.prefs.getBoolean("gps",false)?"已开启":"已关闭");
             set(fusion,a.prefs.getBoolean("location.amap",false)?"已开启":"已关闭");
-        }else set(play,a.allowed()?"已授权":"未授权");
+        }else{
+            set(play,a.allowed()?"已授权":"未授权");
+            set(messages,a.messages.state());
+        }
     }
     private boolean compact(){return a.getResources().getConfiguration().screenWidthDp<610;}
     void castTurn(int step){
@@ -113,7 +116,7 @@ final class Preferences {
     }
     private void draw(){
         ui=new SettingsStyle(a);compact=compact();
-        root.removeAllViews();home=gps=fusion=map=embedded=guide=play=motion=null;
+        root.removeAllViews();home=gps=fusion=map=embedded=guide=play=motion=messages=null;
         boolean stacked=a.getResources().getConfiguration().screenWidthDp<480;
         root.setOrientation(stacked?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
         LinearLayout rail=a.box(stacked,0,3);
@@ -217,7 +220,9 @@ final class Preferences {
             row=row();
             card(row,Icon.RIDE,"骑行助手",a.vehicle.assistant::show);
             card(row,Icon.CHART,"骑行状态",a.vehicle.assistant::status);
-            card(row(),Icon.INFO,"关于 AWAKEN",this::about).setText(edition.label+"  ·  "+version);
+            row=row();
+            messages=card(row,Icon.BELL,"消息提醒",a.messages::settings);
+            card(row,Icon.INFO,"关于 AWAKEN",this::about).setText(edition.label+"  ·  "+version);
         }
     }
     private LinearLayout row(){

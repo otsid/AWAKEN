@@ -2,6 +2,24 @@ package local.roaddeck;
 
 public final class MistMotionCheck {
     public static void main(String[] args){
+        for(int speed:new int[]{-1,0,1,50,180}){
+            assert MistMotion.flow(Double.NaN,speed)==MistMotion.Flow.SPEED;
+            assert MistMotion.flow(Double.POSITIVE_INFINITY,speed)==MistMotion.Flow.SPEED;
+            assert MistMotion.flow(-230,speed)==(speed>0?MistMotion.Flow.RETURN:MistMotion.Flow.INPUT);
+            assert MistMotion.flow(0,speed)==MistMotion.Flow.IDLE;
+            assert MistMotion.flow(230,speed)==MistMotion.Flow.OUTPUT;
+            assert MistMotion.bars(Double.NaN,speed,41)==Math.round(41*RideWindow.fraction(speed));
+            for(double w:new double[]{0,.01,800,9999,Double.MAX_VALUE}){
+                int n=MistMotion.bars(w,speed,34);
+                assert n>=0&&n<=34&&(n==0)==(w==0);
+                assert n==MistMotion.bars(-w,speed,34);
+            }
+        }
+        for(int ms=0;ms<1600;ms++){
+            float forward=MistMotion.phase(ms,MistMotion.Flow.OUTPUT);
+            assert forward==MistMotion.phase(ms+1600,MistMotion.Flow.OUTPUT);
+            assert forward+MistMotion.phase(ms,MistMotion.Flow.RETURN)==1;
+        }
         for(int hz:new int[]{60,90,120}){
             for(int speed:new int[]{5,20,40,70,160}){
                 MistMotion m=new MistMotion();

@@ -771,10 +771,14 @@ final class Sound {
         return DeckTiming.ease(SystemClock.uptimeMillis()-trackChanged,a.motion.ms(240));
     }
     android.graphics.Bitmap mistCover(){return art;}
+    void mistSleeveReady(android.graphics.Bitmap sleeve){
+        if(a.skins.colors.id==Palette.MIST&&!a.skins.colors.photo&&art==null)face.setCover(sleeve,false);
+    }
     void castPage(CastPage p,boolean full){
         View list=sourceList();
         p.split=!full||list!=null&&list.getVisibility()==View.VISIBLE;
-        p.title=mistTitle();p.subtitle=mistArtist();p.image=mistCover();
+        p.title=mistTitle();p.subtitle=mistArtist();
+        p.image=a.mistPage&&a.mist!=null?a.mist.musicCover(false):mistCover();
         if(a.wingPage&&full&&p.image==null)p.image=a.vinyl();
         p.progress=mistProgress();p.playing="暂停".equals(a.play.getContentDescription());
         face.castPage(p);

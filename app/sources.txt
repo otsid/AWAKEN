@@ -80,6 +80,8 @@ DriveMode.java
 ModeBadge.java
 GearArt.java
 Guidance.java
+MessagePreview.java
+MessageBanner.java
 LibraryGrid.java
 Main.java
 MistHome.java

@@ -37,9 +37,9 @@ final class VehicleLink {
     VehicleLink(VehicleCenter v,boolean bms){
         center=v;a=v.a;ant=bms;
         key=bms?"vehicle.ble.ant":"vehicle.ble.apt";
-        autoRead=!ant&&a.prefs.getBoolean(key+".read",true);
         binding=new VehicleBinding(bms?VehicleBinding.ANT:VehicleBinding.APT,
             a.prefs.getString(key,""),a.prefs.getBoolean(key+".auto",false));
+        autoRead=ant&&!bound()||a.prefs.getBoolean(key+".read",true);
         if(bound())state=binding.automatic()?"等待重连":"已断开";
     }
     boolean active(){return wanted;}
@@ -86,6 +86,7 @@ final class VehicleLink {
     void forget(){
         if(ant)center.resetEnergy();else center.clearWheel();
         close();binding.clear();
+        if(ant){autoRead=true;a.prefs.edit().remove(key+".read").apply();}
         a.prefs.edit().remove(key).remove(key+".auto").apply();
         status("未选择设备");
     }
@@ -94,16 +95,18 @@ final class VehicleLink {
     void suspend(){
         suspended=true;
         release();
-        if(!ant&&!bound())wanted=false;
+        // A trial may be retried during this session, never on return from the background.
+        if(!bound())wanted=false;
         if(wanted)status("后台已暂停");
-        else if(!ant&&chosen())status("已断开");
+        else if(chosen())status("已断开");
     }
     void resume(){
         suspended=false;
-        if(gatt==null&&!retryPending&&!waitingForRadio&&(wanted||binding.automatic()))begin();
+        if(gatt==null&&!retryPending&&!waitingForRadio&&binding.automatic())begin();
     }
     void choose(BluetoothDevice next){
         if(!binding.select(next.getAddress(),other())){a.tell("地址不匹配，请先解绑");return;}
+        suspended=false;
         if(!next.equals(device))capture.clear();
         device=next;reconnect();
     }
@@ -140,7 +143,7 @@ final class VehicleLink {
         if(!wanted||!chosen()||suspended||!center.foreground)return;
         release();
         if(!center.allowed()){fail("需要蓝牙权限",false);return;}
-        if(address().equals(other())){fail("绑定地址冲突，请解绑",false);return;}
+        if(center.inUse(ant?0:1,address())){fail("绑定地址冲突，请解绑",false);return;}
         try{
             BluetoothManager manager=a.getSystemService(BluetoothManager.class);
             BluetoothAdapter adapter=manager==null?null:manager.getAdapter();
@@ -199,6 +202,7 @@ final class VehicleLink {
                 (props&(BluetoothGattCharacteristic.PROPERTY_WRITE|BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE))==0){
                 fail("当前通道不支持状态查询",false);return;
             }
+            if(!autoRead){binding.recovered();status("已连接 · 未自动读取");return;}
             boolean wr=(props&BluetoothGattCharacteristic.PROPERTY_WRITE)!=0;
             boolean wnr=(props&BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)!=0;
             if(!request.matched())withoutResponse=!wr||(withoutResponse&&wnr);
@@ -222,10 +226,13 @@ final class VehicleLink {
         return binding.canPollApt(autoRead,center.foreground,center.onAptPage());
     }
     void setAutoRead(boolean enabled){
-        if(ant||autoRead==enabled||capture.active()&&!capture.continuous())return;
+        if(ant&&!bound()||autoRead==enabled||capture.active()&&!capture.continuous())return;
         autoRead=enabled;
         a.prefs.edit().putBoolean(key+".read",enabled).apply();
-        if(!enabled&&capture.active()){
+        if(ant){
+            // Release pending polls and the old decoder before changing the subscription.
+            if(gatt!=null&&phase==Phase.READY)connect();else center.update();
+        }else if(!enabled&&capture.active()){
             // Discard any pending write/notify callbacks before accepting a manual capture.
             connect();
         }else if(enabled&&canCapture()&&canAutoRead())startCapture(true);

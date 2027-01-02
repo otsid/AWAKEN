@@ -89,11 +89,12 @@ final class Ae5Frame {
         if(a.screen==0){
             if(a.wingPage)a.wing.castHome(canvas,map);
             else if(!a.mist.castHome(canvas))return false;
+            a.messages.cast(canvas,WIDTH,panelHeight);
             keys.castOverlay(canvas);
             return true;
         }
         boolean full=layout.fullscreen;
-        renderer.draw(canvas,layout,data,theme,map,a.wingPage?a.wing:null);
+        renderer.draw(canvas,layout,data,theme,map,a.wingPage?a.wing:null,a.mistPage?a.mist:null);
         if(a.wingPage&&!full){
             if(count>0){
                 int save=canvas.save(),h=panelHeight-LightwingMotion.y(LightwingMotion.DOCK,panelHeight);

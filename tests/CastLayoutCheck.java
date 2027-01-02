@@ -23,6 +23,18 @@ public final class CastLayoutCheck {
                 check(l.footer==(height==600?112:keys?76:0));
                 check(l.h>=340&&l.w>=886&&l.x+l.w<=1024&&l.y+l.h<=l.bottom&&l.bottom+l.footer==height);
                 check(full?(l.x==0&&l.y==0&&l.w==1024&&l.h==l.bottom):(l.x==l.rail&&l.y>0));
+                if(!full){
+                    float scale=l.mistRailScale();
+                    int extra=l.mistRailExtra();
+                    check(scale*163<l.x&&scale*21>=11);
+                    int previous=95; // bottom of the logo
+                    for(int i=0;i<5;i++){
+                        int y=119+i*113+(2*i+1)*extra/10;
+                        check(y>previous);
+                        previous=y+91;
+                    }
+                    check(previous<700+extra&&(700+extra)*scale<l.bottom);
+                }
                 for(int n=1;n<=6;n++){grid(l.w,n,10);grid(l.h-60,n,10);}
                 grid(l.h-99-61,4,6);
                 grid(l.w-190,2,9);grid(l.h,5,8);

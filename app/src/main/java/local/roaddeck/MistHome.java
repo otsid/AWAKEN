@@ -19,7 +19,7 @@ final class MistHome extends ViewGroup {
     private final VehicleStrip strip;
     private final TextPaint pen=new TextPaint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final Typeface label=Typeface.create("sans-serif-medium",0);
-    private final Path tick=new Path(),ticks=new Path(),digits=new Path();
+    private final Path tick=new Path(),digits=new Path(),butterfly=new Path();
     private final Paint speedInk=new Paint(Paint.ANTI_ALIAS_FLAG);
     private int outlinedSpeed=Integer.MIN_VALUE;
     private float advance;
@@ -32,7 +32,7 @@ final class MistHome extends ViewGroup {
     private final MistLight light=new MistLight();
     private final DialClip clip;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
-    private final View picture,display;
+    private final View picture,display,flowBand;
     private final View speedArea,playArea,location,battery;
     private final ModeBadge gearButton;
     final LinearLayout content;
@@ -48,7 +48,10 @@ final class MistHome extends ViewGroup {
     private final Path trend=new Path();
     private final LinearGradient walnut=new LinearGradient(193,105,866,436,0xff433a32,DARK,Shader.TileMode.CLAMP);
     private final View[] metrics=new View[5];
-    private Bitmap frame,rest;
+    private Bitmap frame,rest,sleeve;
+    private BitmapShader landscape;
+    private final Paint mountainPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    private long entrance=-1;
     private boolean closed,scheduled,intro=true;
     private int speed=-1;
     private long replayStart=-1;
@@ -73,8 +76,9 @@ final class MistHome extends ViewGroup {
         clip=new DialClip(a,"dials/mist/p%02d.jpg",MistMotion.LAST,5);
         coverClip.addRoundRect(coverBox,18,18,Path.Direction.CW);
         musicClip.addRoundRect(musicBox,18,18,Path.Direction.CW);
-        tick.moveTo(0,369);tick.lineTo(5,354);tick.lineTo(13,354);tick.lineTo(8,369);tick.close();
-        for(int i=0;i<49;i++)ticks.addPath(tick,229+i*12.95f,0);
+        tick.moveTo(0,8);tick.lineTo(5,-8);tick.lineTo(11,-8);tick.lineTo(6,8);tick.close();
+        butterfly.moveTo(0,2);butterfly.cubicTo(-2,-8,-10,-13,-18,-13);
+        butterfly.quadTo(-17,-1,-9,2);butterfly.cubicTo(-15,12,-3,19,0,2);butterfly.close();
         speedInk.setTypeface(ThemeType.face(Palette.MIST,2));
         speedInk.setTextSize(245);speedInk.setLetterSpacing(-.026f);
         speedInk.setColor(WHITE);speedInk.setSubpixelText(true);
@@ -92,8 +96,8 @@ final class MistHome extends ViewGroup {
                     if(frame!=null)drawFrame(c);
                     drawRail(c,0);
                     float f=host.motion.level();
-                    gearButton.setTranslationX((DriveMode.mistX(f)-DriveMode.mistX(0))*getWidth()/1584f);
-                    dashboardCard(c,f);
+                    syncBand(f);dashboardCard(c,f);
+                    if(f>.9f)restoreIcon(c);
                     status(c);drawReadings(c);drawPlayer(c);
                 }else{
                     drawShell(c);
@@ -102,6 +106,14 @@ final class MistHome extends ViewGroup {
             }
         };
         put(picture,929,0,655,720);put(display,0,0,1584,720);
+        // Only the narrow moving band needs repainting between telemetry samples.
+        flowBand=new View(a){
+            @Override protected void onDraw(Canvas c){
+                c.scale(getWidth()/699f,getHeight()/72f);
+                if(drawFlow(c,36))postInvalidateDelayed(42);
+            }
+        };
+        put(flowBand,193,332,699,72);
         picture.setContentDescription("玄白 · 停车时长按重播");
         picture.setOnLongClickListener(v->{
             if(!PressFeedback.themed(v)){host.tell("请先开启主题动效");return true;}
@@ -111,8 +123,22 @@ final class MistHome extends ViewGroup {
         });
         io.execute(()->{
             Bitmap layer=load(host,"frame.png");
+            Bitmap peaks=load(a,"mountains.webp"),cover=load(a,"sleeve.webp");
             if(layer!=null)layer.prepareToDraw();
-            host.timer.post(()->{if(!closed){frame=layer;display.invalidate();}});
+            if(peaks!=null)peaks.prepareToDraw();
+            host.timer.post(()->{
+                if(closed)return;
+                frame=layer;sleeve=cover;
+                if(cover!=null)host.sound.mistSleeveReady(cover);
+                if(peaks!=null){
+                    landscape=new BitmapShader(peaks,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
+                    Matrix landscapeMatrix=new Matrix();
+                    landscapeMatrix.setScale(699f/peaks.getWidth(),699f/peaks.getWidth());
+                    landscapeMatrix.postTranslate(193,105);landscape.setLocalMatrix(landscapeMatrix);
+                    mountainPaint.setShader(landscape);
+                }
+                display.invalidate();
+            });
         });
         content=new LinearLayout(a);
         content.setOrientation(LinearLayout.HORIZONTAL);
@@ -133,7 +159,7 @@ final class MistHome extends ViewGroup {
             shortcuts[i+1].setOnLongClickListener(v->{a.search(key);return true;});
         }
         gearButton=new ModeBadge(a);
-        put(gearButton,(int)DriveMode.mistX(0),210,116,58);
+        put(gearButton,DriveMode.MIST_X,DriveMode.MIST_Y,DriveMode.MIST_W,DriveMode.MIST_H);
         put(a.weather.mist,405,13,179,82);
         location=button("定位",584,10,226,82,a::enable);
         location.setOnLongClickListener(v->{a.hub.details();return true;});
@@ -149,6 +175,7 @@ final class MistHome extends ViewGroup {
         button("下一首",1427,504,108,135,()->a.transport(KeyEvent.KEYCODE_MEDIA_NEXT));
     }
     View tabView(int index){return tabs[index];}
+    Bitmap sleeve(){return sleeve;}
     void musicGeometry(MusicReturn.Layout out){
         out.mist(display,musicBox,coverBox,label);
     }
@@ -245,12 +272,13 @@ final class MistHome extends ViewGroup {
     }
     @Override public void onVisibilityAggregated(boolean visible){
         super.onVisibilityAggregated(visible);
-        if(visible)picture.invalidate();else pausePortrait();
+        if(visible){picture.invalidate();flowBand.invalidate();}else pausePortrait();
     }
-    void release(){closed=true;stopPortrait();clip.close();io.shutdownNow();frame=rest=lastPortrait=null;}
+    void release(){closed=true;stopPortrait();clip.close();io.shutdownNow();frame=rest=lastPortrait=sleeve=null;landscape=null;mountainPaint.setShader(null);}
     void trim(){stopPortrait();clip.trim();rest=lastPortrait=null;}
     void refreshPortrait(){
         if(closed||host.screen!=0)return;
+        flowBand.invalidate();
         if(!PressFeedback.themed(picture)){
             pausePortrait();lit=false;
         }
@@ -258,7 +286,7 @@ final class MistHome extends ViewGroup {
     }
     private void pausePortrait(){removeCallbacks(step);scheduled=false;light.pause();}
     private void stopPortrait(){
-        pausePortrait();replayStart=-1;motion.reset();clip.detach(picture);
+        pausePortrait();replayStart=entrance=-1;motion.reset();clip.detach(picture);
     }
     private final Runnable step=this::tickPortrait;
     private void tickPortrait(){
@@ -274,9 +302,16 @@ final class MistHome extends ViewGroup {
         long now=SystemClock.elapsedRealtime();
         if(intro&&host.visible){
             intro=false;
-            if(enabled&&speed<=2&&!host.roadMap.driving())replayStart=now;
+            if(enabled&&speed<=2&&!host.roadMap.driving()){
+                replayStart=now;
+                if(!host.motion.light()){
+                    entrance=now;
+                    display.invalidate();
+                }
+            }
         }
         if(!enabled||speed>2||now-replayStart>=5200)replayStart=-1;
+        if(!enabled||speed>2||now-entrance>=1400)entrance=-1;
         // Preview drives the portrait alone. Never inject a simulated GPS speed.
         int index=motion.frame(now,replayStart>=0?50:speed,enabled);
         // Warm frames 1 and 2 while parked. Never flash the last cruising pose on restart.
@@ -288,13 +323,14 @@ final class MistHome extends ViewGroup {
             c.drawBitmap(rest,null,photo,imagePaint);imagePaint.setAlpha(255);
         }
         if(enabled)light.draw(c,now,speed,index);
+        if(entrance>=0)drawArrival(c,now);
         if(enabled&&!scheduled){
             scheduled=true;postOnAnimationDelayed(step,motion.delay(now));
         }
     }
     void reading(int value){
         if(host.screen!=0||!isAttachedToWindow())return;
-        if(value!=speed){speed=value;display.invalidate();picture.invalidate();}
+        if(value!=speed){speed=value;display.invalidate();flowBand.invalidate();picture.invalidate();}
         speedArea.setContentDescription(speed<0?"暂无车速":"车速 "+speed+" km/h");
     }
     void refresh(){
@@ -302,6 +338,7 @@ final class MistHome extends ViewGroup {
         if(host.screen==0)reading(speed);
         if(!TextUtils.equals(location.getContentDescription(),host.status.getText()))location.setContentDescription(host.status.getText());
         if(host.screen!=0){display.invalidate();return;}
+        flowBand.invalidate();
         playArea.setContentDescription(host.play.getContentDescription());
         for(int i=0;i<5;i++)metrics[i].setContentDescription(strip.mistLabel(i)+" "+strip.mistValue(i));
         display.invalidate();
@@ -353,6 +390,22 @@ final class MistHome extends ViewGroup {
         write(c,"M I S T",1320-32*title.length()-120,63,21,96,0xff88634f,1,false);
         write(c,"/",1320-32*title.length()-27,63,20,19,0xffaa9988,0,false);
         write(c,title,1320-32*title.length(),64,26,32*title.length(),DARK,-1,false);
+        controlButton(c);
+    }
+    void castShell(Canvas c,CastLayout layout){
+        int save=c.save();
+        float scale=layout.mistRailScale();
+        c.scale(scale,scale);
+        drawRail(c,layout.mistRailExtra(),true);
+        c.restoreToCount(save);
+        save=c.save();
+        float button=layout.y/80f;
+        c.translate(CastSize.WIDTH-24-1534*button,layout.y*.5f-56*button);
+        c.scale(button,button);
+        controlButton(c);
+        c.restoreToCount(save);
+    }
+    private void controlButton(Canvas c){
         box(c,1368,27,1534,85,29,DARK);
         icon(c,5,1386,43,26,WHITE);
         write(c,"控制中心",1424,64,22,99,WHITE,-1,false);
@@ -365,9 +418,8 @@ final class MistHome extends ViewGroup {
             artwork(c,181,418,906,595,103*f);
             if(f<1)artwork(c,181,595,906,720,112*f);
         }
-        bg.setShader(walnut);c.drawRoundRect(193,105,892,406+94*f,31,31,bg);bg.setShader(null);
-        write(c,"A W A K E N",224,158,24,186,WHITE,1,false);
-        if(f>0)write(c,"M I S T",473+18*f,158,19,82,Palette.alpha(0xffe9c8ac,Math.round(255*f)),0,false);
+        drawLandscape(c,406+94*f);
+        identity(c);
         float divider=568+29*f;
         bg.setColor(0xff82756b);c.drawRoundRect(divider,144,divider+2,338+29*f,1,1,bg);
         float labelX=643-11*f,labelY=176-12*f;
@@ -383,13 +435,86 @@ final class MistHome extends ViewGroup {
         }
         write(c,"本次里程",labelX,labelY,21,196,0xfff1daca,-1,false);
         write(c,"行程用时",labelX,labelY+113,21,196,0xfff1daca,-1,false);
-        write(c,"km/h",458+35*f,329+9*f,29,93,WHITE,0,false);
-        pen.setColor(0xff635951);c.save();c.translate(0,20*f);c.drawPath(ticks,pen);c.restore();
+        write(c,"km/h",458+30*f,320+20*f,28,93,WHITE,1,false);
         // Reveal the full text together once there is room below the tick marks.
         if(f>.6f){
             c.save();c.translate(0,-72*(1-f));drawTrend(c,DeckTiming.resize((f-.6f)/.4f));c.restore();
         }
-        if(f>.9f)restoreIcon(c);
+    }
+    private void drawLandscape(Canvas c,float bottom){
+        bg.setShader(walnut);
+        c.drawRoundRect(193,105,892,bottom,31,31,bg);
+        bg.setShader(null);
+        if(landscape==null)return;
+        // Use uniform scaling for the moon and extend only the dark foreground.
+        c.drawRoundRect(193,105,892,bottom,31,31,mountainPaint);
+    }
+    // A brief reveal inside the existing portrait mask. Never occlude readings,
+    // directions, media controls or the five-key focus ring.
+    private void drawArrival(Canvas c,long now){
+        long age=now-entrance;
+        if(age<0||age>=1400||speed>2||host.roadMap.driving()||!PressFeedback.themed(picture))return;
+        float in=DeckTiming.ease(age,435),out=1-DeckTiming.ease(age-1000,400);
+        int alpha=Math.round(255*in*out);
+        int saved=c.save();c.clipRect(0,0,655,720);
+        bg.setColor(Palette.alpha(DARK,Math.round(218*out)));c.drawRect(0,0,655,720,bg);
+        c.save();c.translate(335,221+42*(1-in));c.scale(2.45f*(.74f+.26f*(float)Math.cos(age*.015)),2.45f);
+        bg.setColor(Palette.alpha(0xffefceaa,alpha));c.drawPath(butterfly,bg);
+        c.scale(-1,1);c.drawPath(butterfly,bg);c.restore();
+        write(c,"A W A K E N",335,325,51,420,Palette.alpha(WHITE,alpha),1,true);
+        write(c,"玄 白   /   M I S T",335,377,23,350,Palette.alpha(0xffefceaa,alpha),0,true);
+        float width=180*DeckTiming.ease(age,1100);
+        bg.setColor(Palette.alpha(0xffefceaa,alpha/2));bg.setStrokeWidth(1.5f);
+        c.drawLine(335-width,418,335+width,418,bg);c.restoreToCount(saved);
+    }
+    private void identity(Canvas c){
+        long age=SystemClock.elapsedRealtime()-entrance;
+        boolean opening=entrance>=0&&age>=0&&age<1400&&speed<=2&&PressFeedback.themed(display);
+        float phase=opening?age/1400f:1;
+        float wing=opening?.76f+.24f*(float)Math.cos(phase*4*Math.PI):1;
+        int saved=c.save();
+        c.translate(240,141+8*(1-phase));c.scale(wing,1);
+        bg.setColor(0xffefceaa);c.drawPath(butterfly,bg);c.scale(-1,1);c.drawPath(butterfly,bg);
+        c.restoreToCount(saved);
+        write(c,"A W A K E N",269,149,21,128,WHITE,1,false);
+        if(opening){
+            // Keep live readings legible throughout startup.
+            int fade=Math.round(210*(float)Math.sin(Math.PI*phase));
+            bg.setColor(Palette.alpha(0xffffe3b7,fade));bg.setStrokeWidth(2);
+            c.drawLine(225,161,225+169*phase,161,bg);
+            display.postInvalidateDelayed(32);
+        }
+    }
+    private boolean drawFlow(Canvas c,float y){
+        long now=SystemClock.elapsedRealtime();
+        double watts=strip.signedPower(now);
+        MistMotion.Flow flow=MistMotion.flow(watts,speed);
+        boolean incoming=flow==MistMotion.Flow.RETURN||flow==MistMotion.Flow.INPUT;
+        boolean moving=flow!=MistMotion.Flow.SPEED&&flow!=MistMotion.Flow.IDLE&&PressFeedback.themed(display);
+        int ink=incoming?0xff94e8c4:flow==MistMotion.Flow.SPEED?0xffece2d8:0xfff0ceaa;
+        int count=flow==MistMotion.Flow.SPEED?41:34;
+        int bars=MistMotion.bars(watts,speed,count);
+        float phase=MistMotion.phase(now,flow);
+        int save=c.save();c.translate(0,y);
+        if(flow!=MistMotion.Flow.SPEED){
+            bg.setColor(ink);bg.setStyle(Paint.Style.STROKE);bg.setStrokeWidth(2.6f);
+            c.drawRoundRect(35,-9,62,9,4,4,bg);c.drawLine(66,-4,66,4,bg);
+            for(int x=42;x<=56;x+=7)c.drawLine(x,-4,x,4,bg);
+            c.drawCircle(553,0,12,bg);c.drawLine(553,0,562,-9,bg);
+            bg.setStyle(Paint.Style.FILL);
+        }
+        c.save();c.translate(flow==MistMotion.Flow.SPEED?35:82,0);
+        for(int i=0;i<count;i++){
+            int level=(incoming?count-i-1:i)<bars?183:48;
+            if(moving){
+                float d=Math.abs(i/17f%1-phase);
+                float glow=Math.max(0,1-6*Math.min(d,1-d));
+                level+=Math.round((255-level)*glow);
+            }
+            bg.setColor(Palette.alpha(ink,level));c.drawPath(tick,bg);c.translate(13,0);
+        }
+        c.restore();write(c,flow.label,620,7,20,114,ink,-1,true);
+        c.restoreToCount(save);return moving;
     }
     private void drawTrend(Canvas c,float opacity){
         int alpha=Math.round(255*opacity);
@@ -445,9 +570,14 @@ final class MistHome extends ViewGroup {
     }
     void gear(DriveMode mode){
         gearButton.bind(mode);
+        if(host.screen!=0)gearButton.setVisibility(GONE);
         display.invalidate();
     }
     void refreshMetric(){display.postInvalidateDelayed(32);}
+    private void syncBand(float level){
+        flowBand.setTranslationY(20*level*getHeight()/720f);
+        flowBand.invalidate();
+    }
     void parallax(float depth){
         float zoom=1+.032f*depth;
         picture.setScaleX(zoom);picture.setScaleY(zoom);
@@ -476,6 +606,7 @@ final class MistHome extends ViewGroup {
             c.drawBitmap(rest,null,photo,imagePaint);imagePaint.setAlpha(255);
         }
         if(lit)light.render(c,lastPose);
+        if(entrance>=0)drawArrival(c,SystemClock.elapsedRealtime());
         bg.setShader(shadow);c.drawRect(0,540,655,721,bg);bg.setShader(null);
         c.restore();
         // Preserve the curved mask, original top controls and player artwork at native proportions.
@@ -488,9 +619,13 @@ final class MistHome extends ViewGroup {
             // The compact instrument uses the original 720-unit gauge and
             // redistributes the additional room without scaling the digits.
             c.save();c.translate(0,extra/2);
-            dashboardCard(c,host.motion.level());drawReadings(c);
-            gearButton.paintAt(c,DriveMode.mistX(host.motion.level()),210,116,58);
+            float level=host.motion.level();
+            dashboardCard(c,level);drawReadings(c);
+            c.save();c.translate(193,0);drawFlow(c,368+20*level);c.restore();
+            gearButton.paintAt(c,DriveMode.MIST_X,DriveMode.MIST_Y,DriveMode.MIST_W,DriveMode.MIST_H);
             c.restore();
+            // Only the instruments move. The header and its focus ring stay fixed.
+            if(level>.9f)restoreIcon(c);
         }else{
             castGauge(c);
             int shift=182+Math.round(113*host.motion.level());
@@ -518,25 +653,18 @@ final class MistHome extends ViewGroup {
     }
     private void castGauge(Canvas c){
         float level=host.motion.level();
-        bg.setShader(walnut);c.drawRoundRect(193,108,892,582+112*level,34,34,bg);bg.setShader(null);
-        write(c,"A W A K E N",226,172,27,204,WHITE,1,false);
-        write(c,"M I S T",468,172,21,100,0xffe9c8ac,0,false);
+        drawLandscape(c,582+112*level);identity(c);
+        gearButton.paintAt(c,DriveMode.MIST_X,DriveMode.MIST_Y,DriveMode.MIST_W,DriveMode.MIST_H);
         box(c,583,151,585,475,1,0xff82756b);
         write(c,"本次里程",619,206,25,210,0xfff1daca,-1,false);
         write(c,"行程用时",619,370,25,210,0xfff1daca,-1,false);
-        boolean badge=gearButton.active();
-        if(badge)gearButton.paintAt(c,455,270,116,58);
-        write(c,"km/h",badge?513:389,badge?391:466,30,122,WHITE,0,true);
-        castNumber(c,speed<0?"—":Integer.toString(speed),badge?333:389,394,
-            242+Math.round(30*level),badge?226:348,2,true);
+        write(c,"km/h",389,466,30,122,WHITE,0,true);
+        castNumber(c,speed<0?"—":Integer.toString(speed),389,394,
+            242+Math.round(30*level),348,2,true);
         updateTripText();
         castNumber(c,distanceText,619,280,48,249,0,false);
         castNumber(c,elapsedText,619,443,46,249,0,false);
-        int n=Math.round(RideWindow.fraction(speed)*49);
-        for(int i=0;i<49;i++){
-            pen.setColor(i<n?WHITE:0xff635951);
-            c.save();c.translate(229+i*12.95f,161);c.drawPath(tick,pen);c.restore();
-        }
+        c.save();c.translate(193,0);drawFlow(c,529);c.restore();
         if(level>0){c.save();c.clipRect(193,580,892,580+114*level);c.translate(0,179);drawTrend(c,1);c.restore();}
         trim(c,582+112*level);
     }
@@ -560,10 +688,14 @@ final class MistHome extends ViewGroup {
         float u=CastSize.WIDTH/1584f;
         r.set(Math.round(r.left*u),Math.round(r.top*u),Math.round(r.right*u),Math.round(r.bottom*u));
     }
-    private void drawCover(Canvas c,float fraction){
+    Bitmap musicCover(boolean hardware){
         Bitmap cover=host.sound.mistCover();
-        // The record printed on the frame is the fallback.
-        if(cover==null||cover.isRecycled()||(!c.isHardwareAccelerated()&&cover.getConfig()==Bitmap.Config.HARDWARE))return;
+        if(cover==null||cover.isRecycled()||(!hardware&&cover.getConfig()==Bitmap.Config.HARDWARE))return sleeve;
+        return cover;
+    }
+    private void drawCover(Canvas c,float fraction){
+        Bitmap cover=musicCover(c.isHardwareAccelerated());
+        if(cover==null)return;
         int w=cover.getWidth(),h=cover.getHeight(),size=Math.min(w,h);
         int x=(w-size)/2,y=(h-size)/2;
         coverCrop.set(x,y,x+size,y+size);
@@ -586,10 +718,9 @@ final class MistHome extends ViewGroup {
             advance=Math.max(1,speedInk.measureText(text));
             outlinedSpeed=speed;
         }
-        float scale=(speed<0?142+32*f:203+42*f)/245f;
-        boolean badge=gearButton.active();
-        c.save();c.translate(badge?DriveMode.mistCenter(f):329+23*f,335+9*f);
-        c.scale(Math.min(scale,(badge?DriveMode.mistSpeedWidth(f):228+36*f)/advance),scale);
+        float scale=(speed<0?142+20*f:201+22*f)/245f;
+        c.save();c.translate(DriveMode.mistCenter(f),322+20*f);
+        c.scale(Math.min(scale,DriveMode.mistSpeedWidth(f)/advance),scale);
         c.translate(-advance*.5f,0);c.drawPath(digits,speedInk);c.restore();
     }
     private void updateTripText(){
@@ -608,9 +739,6 @@ final class MistHome extends ViewGroup {
         drawSpeed(c,f);updateTripText();
         write(c,distanceText,607+25*f,225-7*f,44,250-21*f,WHITE,0,false);
         write(c,elapsedText,606+26*f,339-8*f,41,250-21*f,WHITE,0,false);
-        pen.setColor(WHITE);c.save();c.translate(229,20*f);
-        for(int i=0;i<Math.round(RideWindow.fraction(speed)*49);i++){c.drawPath(tick,pen);c.translate(12.95f,0);}
-        c.restore();
         trim(c,406+94*f);
         drawMetrics(c,103*f);
     }

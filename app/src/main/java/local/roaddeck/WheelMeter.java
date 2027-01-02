@@ -9,7 +9,7 @@ import android.widget.*;
 
 /** One selected controller drives the existing gauge and cast speed stream. */
 final class WheelMeter {
-    private static final String[] MODES={"GPS","控制器优先","自动 · GPS 优先","自动 · 设备优先"};
+    private static final String[] MODES={"GPS","控制器优先","自动 · GPS 优先","自动 · 设备优先","GPS 智能自学习"};
     private final VehicleCenter center;
     private final Main a;
     private final EspLink link;
@@ -20,6 +20,7 @@ final class WheelMeter {
     private String device="",prefix="";
     private WheelSpeed profile=WheelSpeed.OFF;
     private WheelSpeed.Calibration calibration;
+    private WheelSpeed.Learning learning=new WheelSpeed.Learning(0);
     private long stamp;
     private boolean usingDevice;
 
@@ -28,19 +29,18 @@ final class WheelMeter {
     }
     void forgetApt(){
         clear(a.prefs.edit(),"wheel.").apply();
-        if(id==0){profile=WheelSpeed.OFF;calibration=null;epoch++;cancelTimer();}
+        if(id==0){profile=WheelSpeed.OFF;learning=new WheelSpeed.Learning(0);calibration=null;epoch++;cancelTimer();}
     }
     private void sync(){
         int next=link.model.id;
         String address=next==0?(center.controller.bound()?center.controller.address():""):
-            next<0?"":link.address();
+            next>0&&link.bound()?link.selected():"";
         int generation=next<0?hub.session():0;
         if(next==id&&device.equals(address)&&generation==session)return;
         cancelTimer();calibration=null;epoch++;
-        id=next;device=address;session=generation;profile=WheelSpeed.OFF;
+        id=next;device=address;session=generation;profile=WheelSpeed.OFF;learning=new WheelSpeed.Learning(0);
         if(id<0||device.isEmpty()||!device.equals(VehicleBinding.address(device)))return;
-        // APT has one verified binding, cleared explicitly on unbind. Extensions
-        // can switch between several devices of the same model without unbinding.
+        // APT clears its profile on unbind. Extensions use a separate key per verified address.
         String legacy="wheel.ext."+id+".";
         prefix=id==0?"wheel.":legacy+java.util.UUID.nameUUIDFromBytes(
             device.getBytes(java.nio.charset.StandardCharsets.US_ASCII))+".";
@@ -48,21 +48,25 @@ final class WheelMeter {
         if(id>0&&!a.prefs.contains(prefix+"mode")&&device.equals(a.prefs.getString(legacy+"device","")))
             from=legacy;
         int mode=a.prefs.getInt(from+"mode",0);
+        learning=new WheelSpeed.Learning(a.prefs.getFloat(prefix+"learned",0),
+            a.prefs.getBoolean(prefix+"recheck",false));
         if(mode==WheelSpeed.DEVICE&&!WheelSpeed.hasDeviceSpeed(id))mode=WheelSpeed.GPS;
         profile=new WheelSpeed(mode,a.prefs.getInt(from+"mm",0),a.prefs.getFloat(from+"ratio",1),
             id==15?1:a.prefs.getInt(from+"poles",1),a.prefs.getInt(from+"correction",WheelSpeed.NEUTRAL));
     }
     private static SharedPreferences.Editor clear(SharedPreferences.Editor edit,String key){
         return edit.remove(key+"device").remove(key+"mode").remove(key+"mm")
-            .remove(key+"ratio").remove(key+"poles").remove(key+"correction");
+            .remove(key+"ratio").remove(key+"poles").remove(key+"correction")
+            .remove(key+"learned").remove(key+"recheck");
     }
     private void save(WheelSpeed p){
         profile=p;calibration=null;epoch++;
+        learning=new WheelSpeed.Learning(p==WheelSpeed.OFF?0:learning.factor(),learning.pending());
         if(id>=0){
             SharedPreferences.Editor edit=a.prefs.edit();
             String legacy="wheel.ext."+id+".";
             if(id>0&&device.equals(a.prefs.getString(legacy+"device","")))clear(edit,legacy);
-            if(p.mode==WheelSpeed.GPS&&!p.valid())clear(edit,prefix);
+            if(p==WheelSpeed.OFF)clear(edit,prefix);
             else edit.putInt(prefix+"mode",p.mode).putInt(prefix+"mm",p.mm)
                 .putFloat(prefix+"ratio",p.ratio).putInt(prefix+"poles",p.poles)
                 .putInt(prefix+"correction",p.correction);
@@ -70,6 +74,7 @@ final class WheelMeter {
         }
         center.update();
     }
+    private boolean autoRead(){return id==0?center.controller.autoRead():link.autoRead();}
     private long lifetime(){return id==2?7000:3000;}
     private int rpm(long now){
         stamp=0;
@@ -91,12 +96,13 @@ final class WheelMeter {
         due=0;
     }
     private void refresh(){due=0;a.hub.refreshSpeed();}
-    void pause(){cancelTimer();calibration=null;}
+    void pause(){cancelTimer();calibration=null;learning.interrupt();}
+    void interruptLearning(){learning.interrupt();}
     boolean retainForCast(){
         sync();
         return id!=0&&profile.mode!=WheelSpeed.GPS&&a.casting();
     }
-    String sourceLabel(){return usingDevice?"设备车速":"轮速估算";}
+    String sourceLabel(){return usingDevice?"设备车速":profile.mode==WheelSpeed.LEARN?"自学习轮速":"轮速估算";}
     private int deviceSpeed(long now){
         if(!WheelSpeed.hasDeviceSpeed(id)||!link.active())return -1;
         return WheelSpeed.deviceSpeed(id,link.data.get(EspData.SPEED,now),now-link.data.stamp(EspData.SPEED));
@@ -107,11 +113,13 @@ final class WheelMeter {
         if(!center.foreground||profile.mode==WheelSpeed.GPS){cancelTimer();return -1;}
         long now=SystemClock.elapsedRealtime();
         int value=rpm(now);
+        if(value<0)learning.interrupt();
         // BlueStone polls every five seconds. Do not extend freshness on other pages.
         long lifetime=lifetime();
         int deviceKmh=profile.mode==WheelSpeed.DEVICE?deviceSpeed(now):-1;
         usingDevice=deviceKmh>=0;
-        int result=usingDevice?deviceKmh:profile.display(gps,value,now-stamp,lifetime);
+        int result=usingDevice?deviceKmh:profile.mode==WheelSpeed.LEARN?
+            learning.display(value,now-stamp,lifetime):profile.display(gps,value,now-stamp,lifetime);
         long deadline=usingDevice?link.data.stamp(EspData.SPEED)+3000:result<0?0:stamp+lifetime;
         if(deadline!=due){
             cancelTimer();due=deadline;
@@ -121,12 +129,28 @@ final class WheelMeter {
     }
     void gps(long now,long time,float mps,float accuracy,float error){
         sync();
-        if(calibration==null||!center.foreground)return;
+        if(!center.foreground)return;
+        if(profile.mode==WheelSpeed.LEARN){
+            if(center.controllerGear(now)==DriveMode.R){learning.interrupt();return;}
+            int value=rpm(now);
+            float before=learning.factor();
+            boolean pending=learning.pending();
+            learning.observe(now,time,mps,accuracy,error,stamp,value);
+            if(id>=0&&(learning.factor()!=before||learning.pending()!=pending)){
+                a.prefs.edit().putFloat(prefix+"learned",learning.factor())
+                    .putBoolean(prefix+"recheck",learning.pending()).apply();
+            }
+            return;
+        }
+        if(calibration==null)return;
         int value=rpm(now);
         calibration.observe(profile,now,time,mps,accuracy,error,stamp,value);
     }
     String mode(){sync();return MODES[profile.mode];}
-    int estimate(AptCapture.Sample s){sync();return s==null?-1:profile.estimate(s.validRpm());}
+    private double estimateKmh(int value){
+        return profile.mode==WheelSpeed.LEARN?learning.speed(value):profile.speed(value);
+    }
+    int estimate(AptCapture.Sample s){sync();return s==null?-1:(int)Math.round(estimateKmh(s.validRpm()));}
     private boolean same(int key){
         sync();
         if(epoch!=key||!center.onAptPage()){a.tell("来源或页面已变更，请重新打开");return false;}
@@ -158,8 +182,9 @@ final class WheelMeter {
                 long now=SystemClock.elapsedRealtime();
                 int value=rpm(now);
                 double gps=a.hub.comparisonSpeed(now);
-                double error=profile.errorPercent(value,gps,stamp-a.hub.comparisonTime());
-                PressFeedback.text(motor,(value<0?"—":value)+" rpm     轮速估算  "+kmh(profile.speed(value)));
+                double wheel=estimateKmh(value);
+                double error=WheelSpeed.deviation(wheel,gps,stamp-a.hub.comparisonTime());
+                PressFeedback.text(motor,(value<0?"—":value)+" rpm     轮速估算  "+kmh(wheel));
                 PressFeedback.text(reference,"GPS  "+kmh(gps)+"     轮速偏差  "+
                     (Double.isNaN(error)?"—":String.format(java.util.Locale.ROOT,"%+.1f%%",error)));
                 String hint=profile.valid()?"轮周 "+profile.mm+" mm  ·  减速比 "+profile.ratio+
@@ -169,7 +194,8 @@ final class WheelMeter {
                     int speed=deviceSpeed(now);
                     hint="设备车速 "+(speed<0?"—":speed+" km/h")+(profile.valid()?"  ·  轮速修正 "+percent(profile.correction):"");
                 }
-                if(id==0&&!center.controller.autoRead())hint="开启自动读取后可对照转速";
+                if(profile.mode==WheelSpeed.LEARN)hint=value<0?"等待有效转速 · 使用 GPS":learning.status();
+                if(!autoRead())hint="开启自动读取后可对照转速";
                 if(calibration!=null)hint=calibration.suggested>0?"校准完成，停车后查看建议":
                     "校准 "+calibration.progress()+"/8  ·  "+calibration.status;
                 PressFeedback.text(note,hint);
@@ -185,26 +211,52 @@ final class WheelMeter {
     void settings(){
         sync();
         int key=epoch;
-        int modes=WheelSpeed.hasDeviceSpeed(id)?4:3;
-        boolean assist=profile.mode!=WheelSpeed.GPS&&profile.valid();
+        int learn=WheelSpeed.hasDeviceSpeed(id)?4:3;
+        int modes=learn+1;
+        boolean assist=profile.mode!=WheelSpeed.GPS&&profile.mode!=WheelSpeed.LEARN&&profile.valid();
         String[] choices=java.util.Arrays.copyOf(MODES,modes+(assist?1:0));
+        choices[learn]=MODES[WheelSpeed.LEARN];
         if(assist)choices[modes]=calibration==null?"GPS 辅助校准":calibration.suggested==0?"校准中 · 查看进度":"查看校准建议";
         DriveDialog.Builder menu=new DriveDialog.Builder(a).setTitle("仪表车速来源").setView(comparison(key))
-            .setSingleChoiceItems(choices,profile.mode,(d,i)->{
+            .setSingleChoiceItems(choices,profile.mode==WheelSpeed.LEARN?learn:profile.mode,(d,i)->{
                 if(!same(key))return;
                 if(i==modes)assist(key);
-                else if(i==WheelSpeed.GPS){if(profile.mode!=i)save(profile.valid()?profile.withMode(i):WheelSpeed.OFF);}
+                else if(i==learn)learnSpeed(key);
+                else if(i==WheelSpeed.GPS){if(profile.mode!=i)save(profile.withMode(i));}
                 else if(i==WheelSpeed.DEVICE)preferDevice(key);
                 else edit(key,i);
             }).setNegativeButton("取消",null);
-        if(profile.valid()||profile.mode==WheelSpeed.DEVICE)menu.setNeutralButton("清除校准",(d,i)->{
-            if(!same(key))return;
-            new DriveDialog.Builder(a).setTitle("清除当前设备的校准？")
-                .setMessage("清除这台设备的轮周、减速比、极对数和修正值，切回 GPS。保留蓝牙绑定和其他设备设置。")
-                .setPositiveButton("清除",(dialog,which)->{if(same(key))save(WheelSpeed.OFF);})
-                .setNegativeButton("取消",null).show();
-        });
+        if(profile.valid()||profile.mode==WheelSpeed.DEVICE||profile.mode==WheelSpeed.LEARN||learning.factor()>0){
+            menu.setNeutralButton("清除校准",(d,i)->{
+                if(!same(key))return;
+                new DriveDialog.Builder(a).setTitle("清除当前设备的校准？")
+                    .setMessage("清除这台设备的自学习结果、轮周、减速比、极对数和修正值，切回 GPS。保留蓝牙绑定和其他设备设置。")
+                    .setPositiveButton("清除",(dialog,which)->{if(same(key))save(WheelSpeed.OFF);})
+                    .setNegativeButton("取消",null).show();
+            });
+        }
         menu.show();
+    }
+    private void learnSpeed(int key){
+        boolean active=profile.mode==WheelSpeed.LEARN;
+        String note=id<0?"仅本次仪表热点连接有效。":"按本车控制器保存换算系数。";
+        new DriveDialog.Builder(a).setTitle(MODES[WheelSpeed.LEARN])
+            .setMessage((active?learning.status()+"。重新学习会清除本次学习进度和原系数。\n":"")+"无需填写轮胎参数。正常骑行时先显示 GPS 车速，"
+                +"在不同速度下取得 3 组稳定读数后自动使用转速估算。转速失效时回退 GPS。"
+                +note+"仅影响车速显示，不修改控制器。")
+            .setNegativeButton("取消",null).setPositiveButton(active?"重新学习":"启用",(d,i)->{
+                if(!same(key))return;
+                if(!autoRead()){a.tell("请先开启控制器自动读取");return;}
+                if(!a.prefs.getBoolean("gps",false)){a.tell("请先开启 GPS 测速");return;}
+                if(a.hub.riding()||rpm(SystemClock.elapsedRealtime())!=0){a.tell("请停车并确认实时转速为零");return;}
+                if(active){
+                    learning=new WheelSpeed.Learning(0);
+                    if(id>=0)a.prefs.edit().remove(prefix+"learned").remove(prefix+"recheck").apply();
+                }
+                save(profile.withMode(WheelSpeed.LEARN));
+                a.tell(learning.pending()?"等待 GPS 复核，暂用 GPS 车速":
+                    learning.ready()?"已恢复本车自学习轮速":"已开启自学习，正常骑行即可");
+            }).show();
     }
     private void preferDevice(int key){
         String fallback=profile.valid()?"设备车速无效时依次使用已设置的轮速估算和 GPS。":
@@ -282,7 +334,7 @@ final class WheelMeter {
             if(scale==0){correction.setError("填写 85–115，最多一位小数");correction.requestFocus();return;}
             save(new WheelSpeed(mode,mm,factor,pairs,scale));
             dialog.dismiss();
-            a.tell(id==0&&!center.controller.autoRead()?"已保存，请开启自动读取":MODES[mode]+" · "+mm+" mm");
+            a.tell(!autoRead()?"已保存，请开启自动读取":MODES[mode]+" · "+mm+" mm");
         });
     }
     private void assist(int key){

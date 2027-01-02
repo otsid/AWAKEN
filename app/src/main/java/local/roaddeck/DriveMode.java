@@ -32,10 +32,10 @@ final class DriveMode {
             default:return null;
         }
     }
-    // Full-screen themes have a 1584 x 720 design grid; only the badge moves with the layout.
-    static float mistX(float level){return 435+35*level;}
-    static float mistCenter(float level){return 320+19*level;}
-    static float mistSpeedWidth(float level){return 211+30*level;}
+    // MIST keeps the badge on the title line. The digits have a separate row.
+    static final int MIST_X=407,MIST_Y=116,MIST_W=140,MIST_H=50;
+    static float mistCenter(float level){return 333+15*level;}
+    static float mistSpeedWidth(float level){return 226+26*level;}
     static float thunderX(float level){return 988-91*level;}
     static float thunderY(float level){return 327-102*level;}
     static float thunderCenter(float level){return 720-96*level;}

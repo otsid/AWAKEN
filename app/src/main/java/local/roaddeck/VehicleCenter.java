@@ -18,6 +18,7 @@ import android.widget.*;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import local.roaddeck.EspModel.ScanMode;
 
 final class VehicleCenter {
     static final int REQUEST=6501;
@@ -116,7 +117,7 @@ final class VehicleCenter {
     void refreshWheel(){
         if(foreground&&wheel!=null){a.hub.refreshSpeed();refreshGear();}
     }
-    private DriveMode controllerGear(long now){
+    DriveMode controllerGear(long now){
         EspLink motor=extensions[1];
         if(motor.model.id==0){
             DriveMode mode=controller.bound()?controller.capture.dashboardGear(now):null;
@@ -239,15 +240,21 @@ final class VehicleCenter {
         int which=page;
         if(!editing(which))return;
         EspModel[] models=EspModel.list(which);
-        String[] names=new String[models.length+1];
-        names[0]=EspModel.HOTSPOT.name;
-        for(int i=0;i<models.length;i++)names[i+1]=models[i].name;
+        String[] names=new String[models.length+2];
+        names[0]="自动识别 · 扫描"+this.names[which];
+        names[1]=EspModel.HOTSPOT.name;
+        for(int i=0;i<models.length;i++)names[i+2]=models[i].name;
         new DriveDialog.Builder(a).setTitle("选择"+this.names[which]+"来源")
             .setItems(names,(d,i)->{
-                EspModel next=i==0?EspModel.HOTSPOT:models[i-1];
+                if(!editing(which))return;
+                if(i==0){
+                    if(!canSelect(which)){a.tell("请先停止当前采集");return;}
+                    scan("",ScanMode.AUTO);return;
+                }
+                EspModel next=i==1?EspModel.HOTSPOT:models[i-2];
                 String note=next.note;
                 if(next.id!=0)note+="\n实验性只读接入，尚未实车验证。";
-                if(next.id>0)note+=which==1?"仅本次连接。":"仅本次连接，进入后台会断开。";
+                if(next.id>0)note+="\n"+bindingNote(next);
                 if(which==1&&next.id!=0)note+="有有效挡位或启用轮速时，桌面投屏期间继续读取。";
                 if(next.id==8||next.id==17)note+="优先匹配 F400 的收发通道。";
                 else if(next.id==6)note+="多个串口组合都匹配时会停止连接。";
@@ -257,22 +264,55 @@ final class VehicleCenter {
                 new DriveDialog.Builder(a).setTitle(next.name).setMessage(note)
                     .setNegativeButton("取消",null).setPositiveButton("选择",(dlg,n)->{
                         if(!editing(which)||next==extensions[which].model)return;
-                        stopScan(true);pending=-1;
-                        if(extensions[which].model.id==0)link(which).suspend();
-                        extensions[which].select(next);extendedRow=null;
-                        if(next!=EspModel.HOTSPOT&&extensions[1-which].model!=EspModel.HOTSPOT)
-                            hub.stop("请先连接 ESP32 热点");
-                        a.prefs.edit().putInt("vehicle.source."+which,next.id).apply();
-                        draw();
-                        if(next.id==0)link(which).resume();
+                        changeSource(which,next);
+                        if(next.id==0)link(which).resume();else extensions[which].resume();
                     }).show();
             }).setNegativeButton("取消",null).show();
     }
+    private String bindingNote(EspModel model){
+        return model.needsCode()?"验证后记住地址。每次连接需重新输入配对信息。":
+            "收到有效数据后绑定，默认开启自动连接和自动读取。手动断开后暂停重连。";
+    }
+    private void changeSource(int which,EspModel next){
+        if(extensions[which].model==next)return;
+        stopScan(true);pending=-1;
+        if(extensions[which].model.id==0)link(which).suspend();
+        extensions[which].select(next);extendedRow=null;
+        if(next!=EspModel.HOTSPOT&&extensions[1-which].model!=EspModel.HOTSPOT)
+            hub.stop("请先连接 ESP32 热点");
+        a.prefs.edit().putInt("vehicle.source."+which,next.id).apply();
+        draw();
+    }
+    private boolean selectedByOther(int which,String address){
+        return link(1-which).address().equals(address)||extensions[1-which].matches(address);
+    }
+    boolean inUse(int which,String address){
+        return selectedByOther(which,address)||knownDevices(1-which).containsKey(address);
+    }
+    void chooseModel(int which,BluetoothDevice device,String name,EspModel hint){
+        if(!canSelect(which)||!allowed())return;
+        if(hint==null){
+            EspModel[] list=EspModel.list(which);
+            String[] choices=new String[list.length];
+            for(int i=0;i<list.length;i++)choices[i]=list[i].name;
+            new DriveDialog.Builder(a).setTitle("手选型号 · "+name)
+                .setItems(choices,(dlg,i)->chooseModel(which,device,name,list[i]))
+                .setNegativeButton("取消",null).show();
+        }else if(hint.id==0){
+            confirmDevice(which,device,name,device.getAddress());
+        }else confirmExtended(which,device,name,hint);
+    }
     private void confirmExtended(int which,BluetoothDevice device,String name,EspModel model){
-        if(!editing(which)||extensions[which].model!=model||!allowed())return;
+        if(!canSelect(which)||!allowed())return;
+        EspModel current=extensions[which].model;
+        String saved=VehicleBinding.address(a.prefs.getString(model.bindingKey(),""));
+        if(!saved.isEmpty()&&!device.getAddress().equals(saved)){
+            a.tell("请先在「"+model.name+"」下解除原绑定");return;
+        }
         boolean blue=model.id==105,yan=model.id==7;
         DriveDialog.Builder builder=new DriveDialog.Builder(a).setTitle(model.name+" · 确认设备")
-            .setMessage(name+" · "+device.getAddress()+"\n请仅选择自己的设备。"+model.note)
+            .setMessage(name+" · "+device.getAddress()+"\n请核对本车型号。"+model.note+"\n"+bindingNote(model))
+            .setNeutralButton("手选型号",(d,i)->chooseModel(which,device,name,null))
             .setNegativeButton("取消",null);
         EditText entry=new EditText(a);
         if(blue||yan){
@@ -283,9 +323,9 @@ final class VehicleCenter {
                 android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
             builder.setPasswordInput(entry);
         }
-        DriveDialog dialog=builder.setPositiveButton("开始读取",(d,i)->{
-            if(!editing(which)||extensions[which].model!=model||!allowed())return;
-            if(device.getAddress().equals(extensions[1-which].address())||device.getAddress().equals(link(1-which).address())){
+        DriveDialog dialog=builder.setPositiveButton(saved.isEmpty()?"读取并绑定":"重新连接",(d,i)->{
+            if(!canSelect(which)||extensions[which].model!=current||!allowed())return;
+            if(inUse(which,device.getAddress())){
                 a.tell("该设备已用于另一条连接");return;
             }
             byte[] code=null;
@@ -301,6 +341,7 @@ final class VehicleCenter {
                     code[k]=(byte)(blue?ch-'0':ch);
                 }
             }
+            changeSource(which,model);
             extensions[which].start(device,code);update();
         }).create();
         if(blue||yan){
@@ -321,7 +362,7 @@ final class VehicleCenter {
         deviceControls.setPadding(a.dp(10),a.dp(8),a.dp(10),a.dp(8));
         if(narrow){
             row.addView(meters,slot(-1,a.dp(184),0,3));
-            row.addView(deviceControls,slot(-1,a.dp(170),0,3));
+            row.addView(deviceControls,slot(-1,a.dp(wifi?170:202),0,3));
         }else{fill(row,meters,1.5f,3);fill(row,deviceControls,1,3);}
         if(page==0){
             batteryPanel(meters);powerTitle.setText("单体压差");
@@ -332,7 +373,7 @@ final class VehicleCenter {
         }
         sub=ui.label("",14,ui.muted,false);sub.setGravity(Gravity.CENTER);
         meters.addView(sub,slot(-1,a.dp(30),0,2));
-        status=ui.label("",16,ui.accent,true);
+        status=ui.label("",14,ui.accent,true);
         deviceControls.addView(status,slot(-1,a.dp(27),0,1));
         TextView note=new TextView(a);note.setTextColor(ui.muted);note.setTextSize(13);
         note.setText(ext.model.note);note.setGravity(Gravity.CENTER_VERTICAL);fill(deviceControls,note,1,1);
@@ -340,14 +381,44 @@ final class VehicleCenter {
         action=button("",true,()->{
             if(!editing(page)||extensions[page]!=ext)return;
             if(wifi){if(hub.active())hub.stop("已停止读取");else hub.start();}
-            else if(ext.active())ext.stop("已断开");else scan();
+            else if(ext.busy())ext.disconnect();else if(ext.bound())connectSelected();else scan();
             update();
         });
         fill(line,action,1,2);
-        if(page==0)fill(line,displayButton(),1,2);
+        if(wifi){
+            if(page==0)fill(line,displayButton(),1,2);
+        }else{
+            remember=button("解除绑定",false,()->forgetExtended(ext));
+            fill(line,remember,1,2);
+            LinearLayout manage=a.box(true,0,0);
+            deviceControls.addView(manage,slot(-1,a.dp(46),0,0));
+            liveButton=button("自动读取",false,()->{
+                if(!editing(page)||extensions[page]!=ext||!ext.bound())return;
+                if(ext.model.needsCode()&&!ext.autoRead())connectSelected();
+                else ext.setAutoRead(!ext.autoRead());
+                update();
+            });
+            chooseButton=button("自动连接",false,()->{
+                if(!editing(page)||extensions[page]!=ext||!ext.bound()||ext.model.needsCode())return;
+                if(ext.automatic())ext.pauseAuto();else connectSelected();
+                update();
+            });
+            fill(manage,liveButton,1,2);fill(manage,chooseButton,1,2);
+        }
         extra=ui.label("实验性只读 · 请停车核对读数",14,ui.muted,false);
         extra.setGravity(Gravity.CENTER);stack.addView(extra,slot(-1,a.dp(34),0,2));
         update();
+    }
+    private void forgetExtended(EspLink ext){
+        int which=page;
+        if(!editing(which)||!ext.bound())return;
+        EspModel model=ext.model;
+        String address=ext.selected();
+        new DriveDialog.Builder(a).setTitle("解除绑定？")
+            .setMessage(model.name+" · "+address+"\n断开并停止自动重连，保留轮速校准。")
+            .setNegativeButton("取消",null).setPositiveButton("解除绑定",(d,i)->{
+                if(editing(which)&&ext.model==model&&ext.matches(address)){ext.forget();update();}
+            }).show();
     }
     private TextView displayButton(){
         TextView toggle=button(enabled?"仪表显示  ·  开":"仪表显示  ·  关",false,()->{
@@ -359,13 +430,29 @@ final class VehicleCenter {
     private static final int[] BOARD_FIELDS={EspData.MV,EspData.CURRENT,EspData.DELTA,EspData.TEMP};
     private static final int[] MOTOR_FIELDS={EspData.MV,EspData.CURRENT,EspData.RPM,EspData.TEMP,EspData.MOTOR,EspData.GEAR};
     private static final int[] HUB_FIELDS={EspData.SPEED,EspData.POWER,EspData.RPM,EspData.TEMP,EspData.MOTOR,EspData.GEAR};
+    private void readSwitch(boolean enabled,boolean bound){
+        PressFeedback.text(liveButton,enabled?"自动读取 · 开":"自动读取 · 关");
+        liveButton.setSelected(enabled);liveButton.setTextColor(enabled?ui.accent:ui.muted);
+        liveButton.setEnabled(bound);liveButton.setAlpha(bound?1f:.45f);
+    }
     private void renderExtended(){
         EspLink ext=extensions[page];
         boolean wifi=ext.model==EspModel.HOTSPOT;
         long now=SystemClock.elapsedRealtime();
         EspData data=reading(page);
-        PressFeedback.text(status,wifi?hub.state(page):ext.state());
-        PressFeedback.text(action,wifi?(hub.active()?"停止读取":"读取热点"):(ext.active()?"断开":"扫描设备"));
+        String prefix=ext.bound()?"已绑 "+ext.selected().substring(12)+" · ":"";
+        PressFeedback.text(status,wifi?hub.state(page):prefix+ext.state());
+        PressFeedback.text(action,wifi?(hub.active()?"停止读取":"读取热点"):(ext.busy()?"断开":ext.bound()?"重新连接":"扫描绑定"));
+        if(!wifi){
+            remember.setEnabled(ext.bound());remember.setAlpha(ext.bound()?1f:.45f);
+            readSwitch(ext.autoRead(),ext.bound());
+            chooseButton.setVisibility(ext.model.needsCode()?View.GONE:View.VISIBLE);
+            boolean canAuto=ext.bound()&&(ext.model.id!=109||ext.autoRead());
+            chooseButton.setEnabled(canAuto);chooseButton.setAlpha(canAuto?1f:.45f);
+            chooseButton.setSelected(ext.automatic());
+            chooseButton.setTextColor(ext.automatic()?ui.accent:ui.muted);
+            PressFeedback.text(chooseButton,ext.automatic()?"自动连接 · 开":"自动连接 · 关");
+        }
         if(page==0){
             dial.level(Math.max(-1,data.get(EspData.SOC,now)));
             PressFeedback.text(percent,data.text(EspData.SOC,now));
@@ -427,6 +514,7 @@ final class VehicleCenter {
     private VehicleLink selected;
     private int pending=-1;
     private boolean pendingReconnect;
+    private ScanMode pendingMode;
     private String pendingExact="";
     private BluetoothLeScanner scanner;
     private ScanCallback callback;
@@ -457,12 +545,12 @@ final class VehicleCenter {
     }
     void onPermission(){
         int which=pending;pending=-1;
-        String exact=pendingExact;boolean reconnect=pendingReconnect;
-        pendingExact="";pendingReconnect=false;
+        String exact=pendingExact;boolean reconnect=pendingReconnect;ScanMode mode=pendingMode;
+        pendingExact="";pendingReconnect=false;pendingMode=null;
         if(!allowed()){a.tell("尚未授权蓝牙扫描，可在系统应用权限中开启");return;}
         a.timer.post(()->{
             if(!canSelect(which))return;
-            if(reconnect)connectSelected();else scan(exact);
+            if(reconnect)connectSelected();else if(mode!=null)scan(exact,mode);
         });
     }
     private void stopScan(boolean close){
@@ -480,8 +568,27 @@ final class VehicleCenter {
         if(close&&picker!=null){DriveDialog p=picker;picker=null;p.dismiss();}
     }
     private VehicleLink link(int which){return which==0?battery:controller;}
-    boolean candidate(int which,BluetoothDevice device,String name,String exact){
-        return device!=null&&!device.getAddress().equals(extensions[1-which].address())&&link(which).accepts(device.getAddress(),name,exact);
+    // Snapshot once per scan. Do not walk SharedPreferences on every advertisement.
+    private Map<String,EspModel> knownDevices(int which){
+        Map<String,EspModel> known=new HashMap<>();
+        for(EspModel m:EspModel.list(which)){
+            if(m.id<=0)continue;
+            String id=VehicleBinding.address(a.prefs.getString(m.bindingKey(),""));
+            if(!id.isEmpty())known.put(id,m);
+        }
+        if(link(which).bound())known.put(link(which).address(),EspModel.list(which)[0]);
+        EspLink ext=extensions[which];
+        if(ext.bound())known.put(ext.selected(),ext.model);
+        return known;
+    }
+    EspModel recommendation(int which,String address,String name){
+        if(inUse(which,address))return null;
+        EspModel saved=knownDevices(which).get(address);
+        if(saved!=null)return saved;
+        return EspModel.suggest(which,name);
+    }
+    private boolean candidate(int which,BluetoothDevice device,String name,String exact){
+        return device!=null&&!inUse(which,device.getAddress())&&link(which).accepts(device.getAddress(),name,exact);
     }
     private boolean canSelect(int which){
         return foreground&&a.screen==12&&page==which&&which>=0&&which<2
@@ -490,16 +597,21 @@ final class VehicleCenter {
     void confirmDevice(int which,BluetoothDevice choice,String name,String exact){
         if(!canSelect(which)||!allowed())return;
         final VehicleLink target=link(which);
+        EspModel current=extensions[which].model;
         if(!candidate(which,choice,name,exact)){a.tell("设备不匹配，已保留原绑定");return;}
         boolean saved=target.bound();
         String message=which==0?"收到有效的蚂蚁状态帧后才保存绑定。只查询电池状态，不修改参数。":
             "请停车并确认是自己的控制器。"+(controller.autoRead()?"连接后在前台自动读取，离开应用暂停。":"连接后点「采集日志」或开启自动读取。")+
             "只查询状态，收到初始化和有效实时帧后才保存绑定。";
         String info=saved?"仅重连已绑定地址。":message+"\n绑定后在前台或桌面投屏期间掉线会自动重连。手动断开后暂停，点「重新连接」恢复。";
-        picker=new DriveDialog.Builder(a).setTitle((saved?"重新连接":"绑定 ")+names[which]+"？")
+        picker=new DriveDialog.Builder(a).setTitle((saved?"重新连接":"绑定 ")+EspModel.list(which)[0].name+"？")
             .setMessage(name+"  ·  "+choice.getAddress()+"\n"+info)
+            .setNeutralButton("手选型号",(d,i)->chooseModel(which,choice,name,null))
             .setNegativeButton("取消",null).setPositiveButton("确认连接",(dialog,pos)->{
-                if(canSelect(which)&&allowed()&&candidate(which,choice,name,exact))target.choose(choice);
+                if(canSelect(which)&&allowed()&&extensions[which].model==current&&candidate(which,choice,name,exact)){
+                    changeSource(which,EspModel.list(which)[0]);
+                    target.choose(choice);
+                }
             }).show();
     }
     private void unbind(){
@@ -519,10 +631,19 @@ final class VehicleCenter {
         if(!allowed()){
             pending=page;pendingReconnect=true;a.requestPermissions(permissions(),REQUEST);return;
         }
-        selected.reconnect();
+        EspLink ext=extensions[page];
+        if(ext.model.id==0){selected.reconnect();return;}
+        if(!ext.bound())return;
+        if(!ext.model.needsCode()){ext.reconnect();return;}
+        try{
+            BluetoothManager manager=a.getSystemService(BluetoothManager.class);
+            BluetoothAdapter adapter=manager==null?null:manager.getAdapter();
+            if(adapter==null||!adapter.isEnabled()){a.tell("请先开启蓝牙");return;}
+            confirmExtended(page,adapter.getRemoteDevice(ext.selected()),"已绑定设备",ext.model);
+        }catch(RuntimeException unavailable){a.tell("请检查蓝牙权限");}
     }
     private void exactAddress(int which){
-        if(!canSelect(which)||extensions[which].model.id==0&&link(which).bound())return;
+        if(!canSelect(which))return;
         EditText field=new EditText(a);field.setSingleLine(true);field.setSaveEnabled(false);
         field.setHint("例如 AB:12:34:56:78:90");
         DriveDialog dialog=new DriveDialog.Builder(a).setTitle("按地址查找 "+names[which])
@@ -531,21 +652,19 @@ final class VehicleCenter {
         dialog.getButton(DriveDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String id=VehicleBinding.address(field.getText().toString());
             if(id.isEmpty()){field.setError("请输入完整蓝牙地址");return;}
-            if(!canSelect(which)||extensions[which].model.id==0&&link(which).bound())return;
-            if(link(1-which).address().equals(id)){field.setError("该设备已用于另一条连接");return;}
-            dialog.dismiss();scan(id);
+            if(!canSelect(which))return;
+            if(inUse(which,id)){field.setError("该设备已用于另一条连接");return;}
+            dialog.dismiss();scan(id,ScanMode.MANUAL);
         });
         dialog.show();
     }
-    private void scan(){scan("");}
-    private void scan(String exact){
+    private void scan(){scan("",extensions[page].model.id==0?ScanMode.AUTO:ScanMode.MODEL);}
+    private void scan(String exact,ScanMode mode){
         if(!canSelect(page))return;
         EspModel model=extensions[page].model;
-        boolean extended=model.id>0;
-        if(model.id<0)return;
-        if(!extended&&selected.bound()){connectSelected();return;}
+        if(mode==ScanMode.MODEL&&model.id<=0)return;
         if(!allowed()){
-            pending=page;pendingReconnect=false;pendingExact=exact;a.requestPermissions(permissions(),REQUEST);return;
+            pending=page;pendingReconnect=false;pendingMode=mode;pendingExact=exact;a.requestPermissions(permissions(),REQUEST);return;
         }
         stopScan(true);
         BluetoothManager manager=a.getSystemService(BluetoothManager.class);
@@ -560,8 +679,13 @@ final class VehicleCenter {
 
         final ArrayList<BluetoothDevice> devices=new ArrayList<>();
         final ArrayList<String> deviceNames=new ArrayList<>();
+        final ArrayList<EspModel> hints=new ArrayList<>();
+        Map<String,EspModel> known=knownDevices(which),other=knownDevices(1-which);
         ArrayAdapter<String> entries=new ArrayAdapter<>(a,android.R.layout.simple_list_item_1,new ArrayList<String>());
-        scanHint=a.label((exact.isEmpty()?"查找 "+names[which]:"查找指定地址")+" · 10 秒",16,Main.MINT);
+        boolean manual=mode==ScanMode.MANUAL;
+        String title=!exact.isEmpty()?"查找指定地址":manual?"手动查找 · 附近设备":
+            mode==ScanMode.AUTO?"自动识别 "+names[which]:"查找 "+model.name;
+        scanHint=a.label(title+" · 10 秒",16,Main.MINT);
         scanHint.setPadding(0,a.dp(9),0,a.dp(9));
         LinearLayout scanTitle=a.box(true,0,0);
         scanProgress=new ProgressBar(a,null,android.R.attr.progressBarStyleSmall);
@@ -570,15 +694,18 @@ final class VehicleCenter {
         scanTitle.addView(scanHint,new LinearLayout.LayoutParams(0,-1,1));
         scanProgress.setVisibility(View.GONE);
         DriveDialog list=new DriveDialog.Builder(a).setCustomTitle(scanTitle)
+            .setHeaderAction(button(manual?"自动识别":"手动查找",false,()->{
+                if(!canSelect(which))return;
+                stopScan(true);scan("",manual?ScanMode.AUTO:ScanMode.MANUAL);
+            }))
             .setAdapter(entries,(d,i)->{
                 if(i<0||i>=devices.size()||a.screen!=12||page!=which)return;
                 BluetoothDevice choice=devices.get(i);
                 stopScan(true);
-                if(extended)confirmExtended(which,choice,deviceNames.get(i),model);
-                else confirmDevice(which,choice,deviceNames.get(i),exact);
+                chooseModel(which,choice,deviceNames.get(i),hints.get(i));
             }).setNegativeButton("取消",null)
             .setNeutralButton("按地址查找",(d,i)->{stopScan(true);exactAddress(which);})
-            .setPositiveButton("重新扫描",(d,i)->a.timer.post(()->{if(canSelect(which))scan(exact);})).create();
+            .setPositiveButton("重新扫描",(d,i)->a.timer.post(()->{if(canSelect(which))scan(exact,mode);})).create();
         picker=list;
         list.setOnDismissListener(d->{if(picker==list){picker=null;stopScan(false);}});
         list.show();
@@ -595,22 +722,25 @@ final class VehicleCenter {
                 a.timer.post(()->{
                     if(callback!=this||!foreground||result==null||devices.size()>=60)return;
                     BluetoothDevice dev=result.getDevice();
-                    if(dev==null||model.id!=109&&!result.isConnectable()||devices.contains(dev))return;
+                    if(dev==null||devices.contains(dev))return;
                     try{
                         String name=result.getScanRecord()==null?null:result.getScanRecord().getDeviceName();
-                        if(model.id==109&&(name==null||!name.matches("(?i)HBB[0-9]+SOC(0[0-9]{2}|100)")))return;
+                        boolean broadcast=which==0&&name!=null&&name.matches("(?i)HBB[0-9]+SOC(0[0-9]{2}|100)");
+                        if(!result.isConnectable()&&!broadcast)return;
                         name=VehicleBinding.clean(name);
                         if(name.isEmpty())name=VehicleBinding.clean(dev.getName());
-                        if(extended){
-                            if(extensions[which].model!=model||!exact.isEmpty()&&!exact.equals(dev.getAddress()))return;
-                            if(dev.getAddress().equals(extensions[1-which].address())||dev.getAddress().equals(link(1-which).address()))return;
-                        }else if(!candidate(which,dev,name,exact))return;
+                        String address=VehicleBinding.address(dev.getAddress());
+                        if(address.isEmpty()||extensions[which].model!=model||!exact.isEmpty()&&!exact.equals(address))return;
+                        EspModel hint=known.get(address);
+                        if(hint==null)hint=EspModel.suggest(which,name);
+                        if(hint!=null&&hint.id==109&&!broadcast)hint=null;
+                        if(!mode.visible(hint,model,other.containsKey(address)||selectedByOther(which,address)))return;
                         if(name.isEmpty())name="未命名设备";
                         if(name.length()>32)name=name.substring(0,32);
-                        String address=dev.getAddress();
+                        hints.add(mode.selection(hint));
                         deviceNames.add(name);
                         devices.add(dev);
-                        entries.add(name+"  ·  "+address.substring(9)+"  ·  "+result.getRssi()+" dBm");
+                        entries.add((hint==null?"手选型号":"推荐 "+hint.name)+"  ·  "+name+"  ·  "+address.substring(9)+"  ·  "+result.getRssi()+" dBm");
                     }catch(SecurityException denied){stopScan(true);}
                 });
             }
@@ -623,14 +753,16 @@ final class VehicleCenter {
         // A floating window may trigger pause/resume without a full stop.
         imports.mapForeground(true);
         foreground=true;
-        for(int i=0;i<2;i++)if(extensions[i].model.id==0)link(i).resume();
+        for(int i=0;i<2;i++){
+            if(extensions[i].model.id==0)link(i).resume();else extensions[i].resume();
+        }
         update();
     }
     void checkRadio(){
         if(!foreground)return;
-        if(extensions[0].active()||extensions[1].active()){
+        if(extensions[0].busy()||extensions[1].busy()){
             if(!allowed()){
-                for(EspLink e:extensions)if(e.active())e.stop("蓝牙权限已关闭");
+                for(EspLink e:extensions)if(e.busy())e.stop("蓝牙权限已关闭");
                 return;
             }
         }else if(!battery.monitoring()&&!controller.monitoring())return;
@@ -640,18 +772,18 @@ final class VehicleCenter {
         if(adapter==null)return;
         boolean on;
         try{on=adapter.isEnabled();}catch(RuntimeException unavailable){return;}
-        if(!on)for(EspLink e:extensions)if(e.active())e.stop("蓝牙已关闭");
+        for(EspLink e:extensions)e.radioChanged(on);
         battery.radioChanged(on);controller.radioChanged(on);
     }
     private void pauseExtended(){
-        for(EspLink e:extensions)if(e.active())e.stop("后台已断开");
+        for(EspLink e:extensions)if(e.busy())e.stop("后台已断开");
         if(hub.active())hub.stop("后台已停止");
     }
     void backgroundCast(){
         boolean gear=a.casting()&&extensions[1].model.id!=0&&
             controllerGear(SystemClock.elapsedRealtime())!=DriveMode.MISSING;
         if(wheel.retainForCast()||gear){
-            if(extensions[0].active())extensions[0].stop("后台已断开");
+            if(extensions[0].busy())extensions[0].stop("后台已断开");
             if(extensions[1].model!=EspModel.HOTSPOT&&hub.active())hub.stop("后台已停止");
         }else pauseExtended();
         stopScan(true);
@@ -736,6 +868,7 @@ final class VehicleCenter {
             stack.addView(sources,slot(-1,a.dp(46),0,1));
             fill(sources,button("来源  ·  "+model.name+"    ›",false,this::sourcePicker),2,2);
             if(page==1)fill(sources,secondButton=button("车速来源",false,wheel::settings),1,2);
+            else if(model!=EspModel.HOTSPOT)fill(sources,displayButton(),1,2);
             extendedPanel(stack,narrow);return;
         }
         LinearLayout switches=a.box(true,0,0);
@@ -836,11 +969,15 @@ final class VehicleCenter {
             else connectSelected();
         });fill(link,action,1,3);
         remember=button("解除绑定",false,this::unbind);
+        fill(link,remember,1,3);
         if(page==0){
-            LinearLayout display=actionRow(controls);fill(display,remember,1,3);
+            LinearLayout display=actionRow(controls);
+            liveButton=button("自动读取",false,()->{
+                if(editing(0))battery.setAutoRead(!battery.autoRead());
+            });
+            fill(display,liveButton,1,3);
             fill(display,displayButton(),1,3);
         }else{
-            fill(link,remember,1,3);
             LinearLayout capture=actionRow(controls),exports=actionRow(controls);
             liveButton=button("自动读取",true,()->controller.setAutoRead(!controller.autoRead()));
             captureButton=button("采集日志",false,this::toggleCapture);
@@ -913,8 +1050,8 @@ final class VehicleCenter {
         boolean first=lastState==null;
         boolean controlsChanged=first||active!=lastActive||chosen!=lastChosen||selected.bound()!=lastBound;
         lastBound=selected.bound();
-        boolean changed=controlsChanged||!selected.state.equals(lastState)||lastAutoRead!=controller.autoRead();
-        lastAutoRead=controller.autoRead();
+        boolean changed=controlsChanged||!selected.state.equals(lastState)||lastAutoRead!=selected.autoRead();
+        lastAutoRead=selected.autoRead();
         if(!changed&&data==lastSample&&lastAge==age)return;
         boolean readingsChanged=first||data!=lastSample;
         boolean availabilityChanged=first||(data==null)!=(lastSample==null);
@@ -927,6 +1064,7 @@ final class VehicleCenter {
             PressFeedback.text(remember,lastBound?"解除绑定":"忘记设备");
             remember.setEnabled(chosen);remember.setAlpha(chosen?1f:.5f);
         }
+        if(changed&&page==0)readSwitch(lastAutoRead,lastBound);
         if(changed||availabilityChanged||page==0&&readingsChanged){
             boolean expired=page==0&&ble==null&&lastState.startsWith("已校验");
             String prefix=lastBound?"已绑 "+selected.suffix()+" · ":"";

@@ -15,6 +15,64 @@ public final class EspDataCheck {
     private static void reject(String s){
         try{response(s);throw new AssertionError();}catch(Exception expected){}
     }
+    private static void bindings(){
+        String[][] names={
+            {"ANT-BMS","JK-B2A24S","JBD-SP04","DALY_BMS","彦阳","蓝宝","明唐","EM02","TianPower","HBB234SOC080","DL-BMS"},
+            {"APTNeoPolo","FarDriver-1","BST-002","远驱 FOC","LBMC-2","Datai","速牛","VITMC","APT_A8","APT LEGACY",
+             "Dunen","GEKOO","晶汇","AUSI","DS15","Xinda","Hobbywing SPD","APT_AUTO","APT AUSI"}
+        };
+        String addr="10:11:22:33:44:55",other="20:11:22:33:44:55";
+        Set<String> keys=new HashSet<>();
+        for(int page=0;page<2;page++){
+            EspModel first=EspModel.list(page)[0];
+            for(String unknown:new String[]{null,"","BLE","BMS","FFE0","FF00","faraway","MyJK","HBB123SOC101","APTitude",
+                    "AirPods Pro","小米手环","JK-Headset","JH 运动手表","APT Watch","蓝宝音箱","远驱-耳机",
+                    "APT-F400 Audio","ANT-7 TWS","JBD Buds","JK-Speaker","蓝石键盘","APT_1-BAND"}){
+                assert EspModel.suggest(page,unknown)==null:unknown;
+                assert !EspModel.ScanMode.AUTO.visible(null,first,false);
+                assert !EspModel.ScanMode.MODEL.visible(null,first,false);
+                assert EspModel.ScanMode.MANUAL.visible(null,first,false);
+                assert !EspModel.ScanMode.MANUAL.visible(null,first,true);
+            }
+            for(int i=0;i<names[page].length;i++){
+                EspModel model=EspModel.list(page)[i];
+                String name=names[page][i];
+                assert EspModel.suggest(page," "+name.toLowerCase(Locale.ROOT)+" ")==model:name;
+                assert EspModel.suggest(1-page,name)==null:name;
+                assert EspModel.ScanMode.AUTO.visible(model,first,false);
+                assert EspModel.ScanMode.MODEL.visible(model,model,false);
+                assert EspModel.ScanMode.MODEL.visible(model,first,false)==(i==0);
+                for(EspModel.ScanMode mode:EspModel.ScanMode.values()){
+                    assert !mode.visible(model,model,true);
+                    assert mode.selection(model)==(mode==EspModel.ScanMode.MANUAL?null:model);
+                }
+                if(i==0)continue;
+                assert keys.add(model.bindingKey());
+                assert model.needsCode()==(model.id==105||model.id==7);
+                VehicleBinding trial=new VehicleBinding(page,"",false);
+                assert !trial.automatic()&&trial.select(addr,"");
+                EspData data=new EspData(6000);
+                int[] frame=new int[12];Arrays.fill(frame,EspData.NONE);
+                frame[EspData.FAULT]=0;frame[EspData.GEAR]=1;
+                assert data.merge(frame,100)&&!data.verifies(model.id,100);
+                assert !trial.validate(addr,"",data.verifies(model.id,100))&&!trial.bound();
+                frame[page==0?EspData.SOC:EspData.RPM]=0;
+                assert data.merge(frame,200)&&data.verifies(model.id,200);
+                assert !trial.validate(other,"",true)&&!trial.validate(addr,addr,true);
+                assert trial.validate(addr,"",data.verifies(model.id,200));
+                if(model.needsCode())trial.auto(false);
+                VehicleBinding restored=new VehicleBinding(page,trial.selected(),trial.automatic());
+                assert restored.matches(addr)&&!restored.select(other,"");
+                assert restored.retrySeconds()==(model.needsCode()?0:3);
+                assert !data.verifies(model.id,6200);
+                data.clear();assert !data.verifies(model.id,400);
+                restored.auto(false);assert restored.retrySeconds()==0;
+                restored.clear();assert !restored.bound();
+            }
+        }
+        assert keys.size()==28;
+        System.out.println("BLE model hints: 30 sources, 28 separate extension bindings, live data, duplicate addresses and code-required reconnects passed");
+    }
     private static void channels(){
         UUID other=EspModel.uuid("180f");
         for(int page=0;page<2;page++)for(EspModel m:EspModel.list(page)){
@@ -181,7 +239,7 @@ public final class EspDataCheck {
             page[EspData.SPEED]=0;
             assert data.mergeController(model,page,1010)&&data.get(EspData.SPEED,1010)==0;
         }
-        channels();aptChannels(8);aptChannels(17);zhikeChannels();suniuChannels();
+        bindings();channels();aptChannels(8);aptChannels(17);zhikeChannels();suniuChannels();
         assert EspModel.BOARDS.length==11&&EspModel.MOTORS.length==19;
         for(int i=0;i<2;i++){
             Set<Integer> ids=new HashSet<>();

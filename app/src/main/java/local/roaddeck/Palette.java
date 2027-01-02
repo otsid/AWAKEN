@@ -15,7 +15,7 @@ final class Palette {
         for(int id:AVAILABLE)if(id==saved)return id;
         return SPORT;
     }
-    static final String[] NAMES={"","KTM风格","","","极速光轨","","初号机","玄白 MIST","Doom","暮光 DUSK","雷霆 THUNDER","SU7座舱"};
+    static final String[] NAMES={"","KTM风格","","","极速光轨","","初号机","玄白 MIST · 蝶影","Doom","暮光 DUSK","雷霆 THUNDER","SU7座舱"};
     static final String[] TAGS={"RIDGE","KTM","HALO","AURORA","RUSH","PRISM","EVA / 01","MIST","DOOM","DUSK","THUNDER","SU7"};
     static final int[] COLORS={0xffffc68a,0xffff651b,0xffffbd87,0xff61eddf,0xffe298ff,0xffbfafff,0xffceff60,0xff88634f,0xff65ffb4,0xffffbc82,0xffffcd5f,0xff57dce6,0xff81bfff,0xffc3a4ff,0xffff91a6,0xffb9ed7d,0xff82ff9a};
     static final String[] LABELS={"杏色","竞速橙","香槟金","薄荷青","霓虹紫","雾紫","荧光绿","暖棕","幽焰绿","暮光金","雷霆金","海湾青","冰川蓝","藤紫","蔷薇","青柠","幽绿"};

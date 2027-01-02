@@ -60,9 +60,10 @@ final class LibraryGrid {
     }
     // Share the current page across quick tab switches. Requery after returning
     // from another app and bound staleness for package changes while foreground.
-    private boolean wingGrid;
+    private boolean wingGrid,mistGrid;
     void show(){
-        if(wingGrid!=a.wingPage){
+        if(wingGrid!=a.wingPage||mistGrid!=a.mistPage){
+            mistGrid=a.mistPage;
             wingGrid=a.wingPage;a.paint(root,wingGrid?0:Main.PANEL,22);invalidateIndex();root.removeAllViews();
         }
         if(!a.dashboardActive()||pending!=null)return;
@@ -223,6 +224,10 @@ final class LibraryGrid {
             int ix=i;boolean active=i==mode;
             TextView t=a.button(labels[i],active?Main.MINT:0x14ffffff,active?Main.INK:Main.WHITE,v->{mode=ix;page=0;draw();});
             if(a.skins.colors.id==Palette.THUNDER||a.skins.colors.id==Palette.WING)a.skins.font(t,active?1:0);
+            if(mistGrid){
+                a.paint(t,active?Main.MINT:0,18);
+                a.skins.font(t,active?1:0);
+            }
             if(wingGrid){
                 a.paint(t,active?0x2257dce6:0,14);a.skins.text(t,active?Main.MINT:Main.SOFT);
                 t.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,2);
@@ -234,7 +239,11 @@ final class LibraryGrid {
         TextView next=a.button("›",0x12ffffff,Main.WHITE,null);
         TextView counter=a.label("",14,Main.SOFT);
         prev.setContentDescription("上一页");next.setContentDescription("下一页");
-        if(a.skins.colors.id==Palette.WING){
+        if(mistGrid){
+            counter.setTextColor(a.skins.colors.settingsAccent());
+            a.skins.font(counter,1);
+            a.paint(prev,0xfffffdf8,18);a.paint(next,0xfffffdf8,18);
+        }else if(a.skins.colors.id==Palette.WING){
             counter.setTextColor(a.skins.colors.accent);
             a.paint(prev,0,12);a.paint(next,0,12);prev.setText("‹");next.setText("›");
         }else if(a.skins.colors.id==Palette.THUNDER){
@@ -395,15 +404,15 @@ final class LibraryGrid {
                 String name=catalogue.names.get(key);
                 TextView tile=a.button((starred?"★  ":"")+name,starred?0x24ffc68a:0x14ffffff,
                     starred?Main.MINT:Main.WHITE,v->enter(key));
-                if(a.skins.colors.id==Palette.MIST||a.skins.colors.id==Palette.DUSK||a.skins.colors.id==Palette.THUNDER){
+                if(!mistGrid&&(a.skins.colors.id==Palette.MIST||a.skins.colors.id==Palette.DUSK||a.skins.colors.id==Palette.THUNDER)){
                     tile.setHorizontallyScrolling(false);tile.setIncludeFontPadding(false);
                     tile.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{
                         int pad=Math.max(0,(b-t-a.dp(56))/2);
                         if(v.getPaddingTop()!=pad)v.setPadding(a.dp(3),pad,a.dp(3),pad);
                     });
                 }
-                if(wingGrid){
-                    a.paint(tile,0,12);
+                if(wingGrid||mistGrid){
+                    a.paint(tile,mistGrid&&starred?0x24ffc68a:0,16);
                     tile.setIncludeFontPadding(false);tile.setGravity(Gravity.CENTER);
                     tile.setPadding(0,0,0,0);
                     a.skins.font(tile,starred?1:0);
@@ -429,17 +438,17 @@ final class LibraryGrid {
         fitIcon(tile,icon,tile.getHeight());
     }
     private void fitIcon(TextView tile,Drawable icon,int height){
-        int size=height<=0?a.dp(30):Math.min(a.dp(wingGrid?56:30),Math.max(0,height-a.dp(23)));
+        int size=height<=0?a.dp(30):Math.min(a.dp(wingGrid?56:mistGrid?48:30),Math.max(0,height-a.dp(23)));
         if(size<a.dp(12))size=0;
         if(size==0){if(tile.getCompoundDrawables()[1]!=null)tile.setCompoundDrawables(null,null,null,null);return;}
         Drawable previous=tile.getCompoundDrawables()[1];
         if(previous==icon&&icon.getBounds().width()==size)return;
-        if(wingGrid&&previous instanceof android.graphics.drawable.LayerDrawable&&previous.getBounds().width()==size
+        if((wingGrid||mistGrid)&&previous instanceof android.graphics.drawable.LayerDrawable&&previous.getBounds().width()==size
             &&((android.graphics.drawable.LayerDrawable)previous).getDrawable(1)==icon)return;
-        if(wingGrid){
+        if(wingGrid||mistGrid){
             android.graphics.drawable.GradientDrawable plate=new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xff193949,0xff0a1725});
-            plate.setCornerRadius(size*.28f);plate.setStroke(Math.max(1,a.dp(1)/2),0x5557dce6);
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,mistGrid?new int[]{0xff907059,0xff302822}:new int[]{0xff193949,0xff0a1725});
+            plate.setCornerRadius(size*.28f);plate.setStroke(Math.max(1,a.dp(1)/2),mistGrid?0x557c604b:0x5557dce6);
             android.graphics.drawable.LayerDrawable pack=new android.graphics.drawable.LayerDrawable(
                 new android.graphics.drawable.Drawable[]{plate,icon});
             int gap=size/7;pack.setLayerInset(1,gap,gap,gap,gap);icon=pack;

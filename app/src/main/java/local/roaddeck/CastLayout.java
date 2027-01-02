@@ -15,6 +15,9 @@ final class CastLayout {
         w=WIDTH-x-(fullscreen?0:18);
         h=bottom-y-(fullscreen?0:9);
     }
+    // Reuse the 1584 x 720 MIST rail without stretching icons into the key strip.
+    float mistRailScale(){return Math.min(WIDTH/1584f,rail/184f);}
+    int mistRailExtra(){return Math.round(bottom/mistRailScale())-720;}
     static boolean secondary(int page,int vehicle){
         return page!=0&&CastKeys.allowedPage(page,vehicle);
     }

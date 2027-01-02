@@ -1,6 +1,7 @@
 package local.roaddeck;
 
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 final class EspModel {
     static final EspModel HOTSPOT=new EspModel(-1,"ESP32 仪表热点","先连仪表 Wi-Fi，读取 192.168.4.1 的状态。设备型号在仪表端设置，不切换手机网络。");
@@ -28,7 +29,7 @@ final class EspModel {
         new EspModel(5,"大泰 Datai","只读 RTD 数据块，车速取设备上报。"),
         new EspModel(6,"速牛 Suniu","请先断开其他 App 的蓝牙连接。需支持 F3 实时页，缺少轮胎参数时车速可能为空。"),
         new EspModel(7,"雁鑫 Yanxin VITMC","仅客户号 0、方案 1F，需本人 4 位可见 ASCII 密码。仅尝试一次。"),
-        new EspModel(8,"APT A8","兼容 F400 的 A8 状态帧。自动重连和日志请选 APT F400。"),
+        new EspModel(8,"APT A8","兼容 F400 的 A8 状态帧。采集日志请选 APT F400。"),
         new EspModel(9,"APT 安培旧版","32 字节帧无校验，挡位未确认，电机温度仅供参考。"),
         new EspModel(10,"顿恩 DN","只读 Modbus，估算车速采用协议默认轮周。"),
         new EspModel(11,"智科 GEKOO","需支持 67 字节通知，转速按协议比例折算。"),
@@ -117,6 +118,65 @@ final class EspModel {
     }
     int mtu(){return id==6?512:id==14?500:id==12?128:247;}
     static EspModel[] list(int page){return page==0?BOARDS:MOTORS;}
+    boolean needsCode(){return id==105||id==7;}
+    String bindingKey(){return "vehicle.ble.ext."+id;}
+    private static boolean prefix(String name,String... words){
+        for(String word:words)if(name.startsWith(word)&&(name.length()==word.length()||
+            name.charAt(word.length())<'A'||name.charAt(word.length())>'Z'))return true;
+        return false;
+    }
+    // Short brand prefixes such as JK, JH and APT also occur on consumer devices.
+    private static final Pattern ACCESSORY=Pattern.compile(
+        "耳机|耳麦|音箱|音响|手表|手环|手机|键盘|鼠标|耳塞|手柄|麦克风|眼镜|"+
+        "HEAD[ _-]?(?:SET|PHONE)|AIRPODS?|BUDS|EARPHONE|TWS|SPEAKER|AUDIO|WATCH|BAND|PHONE|KEYBOARD|MOUSE|GAMEPAD");
+    enum ScanMode {
+        AUTO, MODEL, MANUAL;
+        boolean visible(EspModel hint,EspModel selected,boolean otherRole){
+            return !otherRole&&(this==MANUAL||hint!=null&&(this==AUTO||hint==selected));
+        }
+        // A name collision must not force the user through another model's binding.
+        EspModel selection(EspModel hint){return this==MANUAL?null:hint;}
+    }
+    // A hint for the picker, never sufficient for a connection or binding.
+    // Do not infer brands from shared UART services such as FFE0, FFF0 or FF00.
+    static EspModel suggest(int page,String name){
+        String n=VehicleBinding.clean(name).toUpperCase(java.util.Locale.ROOT);
+        if(ACCESSORY.matcher(n).find())return null;
+        if(page==0){
+            if(VehicleBinding.type(n)==VehicleBinding.ANT)return BOARDS[0];
+            if(prefix(n,"JK","JKBMS","JK02","JK04","极空"))return find(0,101);
+            if(prefix(n,"JBD","JBDBMS","嘉佰达"))return find(0,102);
+            if(prefix(n,"DALY","DALYBMS","达锂"))return find(0,103);
+            if(prefix(n,"YANYANG","彦阳"))return find(0,104);
+            if(prefix(n,"LANBAO","蓝宝"))return find(0,105);
+            if(prefix(n,"MINGTANG","明唐"))return find(0,106);
+            if(prefix(n,"EM02","鹿行"))return find(0,107);
+            if(prefix(n,"TIANPOWER","天邦达"))return find(0,108);
+            if(n.matches("HBB[0-9]+SOC(0[0-9]{2}|100)"))return find(0,109);
+            if(prefix(n,"DL-BMS","DLBMS","电岭"))return find(0,110);
+        }else if(page==1){
+            if(prefix(n,"APT AUSI","APT_AUSI","APT-AUSI"))return find(1,18);
+            if(prefix(n,"APT A8","APT_A8","APT-A8","APTA8"))return find(1,8);
+            if(prefix(n,"APT LEGACY","APT_LEGACY","APT-LEGACY","APT 安培旧版"))return find(1,9);
+            if(VehicleBinding.type(n)==VehicleBinding.APT)return MOTORS[0];
+            if(prefix(n,"APT","安沛","安培"))return find(1,17);
+            if(prefix(n,"YUANQU","远驱 FOC","远驱FOC"))return find(1,3);
+            if(prefix(n,"FARDRIVER","FAR-DRIVER","远驱"))return find(1,1);
+            if(prefix(n,"BLUESTONE","BST","蓝石"))return find(1,2);
+            if(prefix(n,"LBMC","LINGBO","凌博"))return find(1,4);
+            if(prefix(n,"DATAI","大泰"))return find(1,5);
+            if(prefix(n,"SUNIU","速牛"))return find(1,6);
+            if(prefix(n,"YANXIN","VITMC","雁鑫"))return find(1,7);
+            if(prefix(n,"DUNEN","顿恩"))return find(1,10);
+            if(prefix(n,"GEKOO","ZHIKE","智科"))return find(1,11);
+            if(prefix(n,"JH","晶汇"))return find(1,12);
+            if(prefix(n,"AUSI","玉铖"))return find(1,13);
+            if(prefix(n,"JIAZHOU","DS11","DS15","甲胄"))return find(1,14);
+            if(prefix(n,"XINDA","昕达"))return find(1,15);
+            if(prefix(n,"HOBBYWING","好盈"))return find(1,16);
+        }
+        return null;
+    }
     static EspModel find(int page,int id){
         if(id==-1)return HOTSPOT;
         for(EspModel m:list(page))if(m.id==id)return m;

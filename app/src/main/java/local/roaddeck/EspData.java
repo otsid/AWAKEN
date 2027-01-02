@@ -51,6 +51,13 @@ final class EspData {
         return any;
     }
     long stamp(int i){return values[i]==NONE?0:stamps[i];}
+    // A gear/fault page or an acknowledgement cannot verify a newly chosen device.
+    boolean verifies(int id,long now){
+        if(id==6)return get(CURRENT,now)!=NONE||get(RPM,now)!=NONE;
+        if(id>=101)return get(SOC,now)!=NONE||get(MV,now)!=NONE;
+        return id>0&&(get(RPM,now)!=NONE||get(MV,now)!=NONE||get(CURRENT,now)!=NONE||
+            get(POWER,now)!=NONE||get(SPEED,now)!=NONE);
+    }
     int get(int i,long now){
         long age=now-stamps[i];
         return age>=0&&age<ttl?values[i]:NONE;

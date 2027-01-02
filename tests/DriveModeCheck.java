@@ -58,8 +58,10 @@ public final class DriveModeCheck {
         }
         for(int i=0;i<=100;i++){
             float f=i/100f;
-            assert DriveMode.mistCenter(f)+DriveMode.mistSpeedWidth(f)/2+8<=DriveMode.mistX(f);
-            assert DriveMode.mistX(f)+116<568+29*f;
+            assert DriveMode.MIST_X>=402&&DriveMode.MIST_X+DriveMode.MIST_W<568;
+            assert DriveMode.MIST_Y+DriveMode.MIST_H<=322+20*f-(201+22*f)*.75f;
+            assert DriveMode.mistCenter(f)+DriveMode.mistSpeedWidth(f)/2+10<=458+30*f;
+            assert 458+30*f+93<568+29*f;
             // Allow for the slanted numerals at all transition positions.
             assert DriveMode.thunderCenter(f)+DriveMode.THUNDER_MAX/2+12<DriveMode.thunderX(f);
             assert DriveMode.thunderX(f)+146<1149;

@@ -20,7 +20,10 @@ final class EspLink {
     private final VehicleCenter center;
     private final Main a;
     private final int page;
-    private final Runnable timeout=()->stop(timeoutReason());
+    private final Runnable timeout=()->lost(timeoutReason());
+    private final Runnable retry=this::connectSaved;
+    private VehicleBinding binding;
+    private boolean retryPending,waitingForRadio,autoRead;
     private boolean receivedBytes,mtuPending;
     private String timeoutReason(){
         if(model.id==109)return "未收到有效电量广播";
@@ -34,7 +37,7 @@ final class EspLink {
         return model.id==6?"已收数据 · 无有效 F3":"已收数据 · 无有效状态";
     }
     private final Runnable tick=this::send;
-    private final Runnable writeTimeout=()->stop("查询写入超时 · 请重新连接");
+    private final Runnable writeTimeout=()->lost("查询写入超时");
     private BluetoothGatt gatt;
     private BluetoothGattCharacteristic rx,tx,initTx,pending;
     private BluetoothLeScanner scanner;
@@ -56,14 +59,107 @@ final class EspLink {
         if(model!=null)stop("尚未连接");
         model=m;
         data=new EspData(m.id==109?30000:m.id==2?12000:6000);
+        binding=new VehicleBinding(page,m.id>0?a.prefs.getString(m.bindingKey(),""):"",
+            m.id>0&&!m.needsCode()&&a.prefs.getBoolean(m.bindingKey()+".auto",false));
+        autoRead=!bound()||a.prefs.getBoolean(m.bindingKey()+".read",true);
+        message=bound()?(m.id==109&&!autoRead?"已暂停监听":binding.automatic()?"等待重连":"已断开"):"尚未连接";
     }
     boolean active(){return owners[page]==this;}
     String address(){return address;}
+    boolean busy(){return active()||retryPending||waitingForRadio;}
+    boolean automatic(){return binding.automatic();}
+    boolean autoRead(){return autoRead;}
+    void setAutoRead(boolean enabled){
+        if(!bound()||enabled==autoRead)return;
+        autoRead=enabled;save();
+        if(model.id==109||model.needsCode()){
+            // A broadcast has no idle connection. Pairing codes never survive a session.
+            if(!enabled)stop(model.id==109?"已暂停监听":"已停止读取");
+            else resume();
+        }else if(active()&&rx!=null){
+            if(enabled){
+                // A new GATT isolates any delayed replies from the previous poll cycle.
+                try{start(gatt.getDevice(),null,false);}
+                catch(SecurityException denied){stop("需要蓝牙权限");}
+            }else{
+                try{gatt.setCharacteristicNotification(rx,false);}catch(RuntimeException ignored){}
+                idle();
+            }
+        }else if(enabled)resume();
+    }
+    private void idle(){
+        a.timer.removeCallbacks(timeout);a.timer.removeCallbacks(tick);a.timer.removeCallbacks(writeTimeout);
+        pending=null;ready=false;last=0;data.clear();
+        binding.recovered();message="已连接 · 未自动读取";
+        if(page==1)center.refreshWheel();
+    }
+    void pauseAuto(){
+        binding.auto(false);save();
+        if(!active())stop("自动连接已暂停");
+    }
+    boolean bound(){return binding.bound();}
+    String selected(){return binding.selected();}
+    boolean matches(String value){return binding.matches(value);}
+    private void save(){
+        if(bound())a.prefs.edit().putString(model.bindingKey(),selected())
+            .putBoolean(model.bindingKey()+".auto",binding.automatic())
+            .putBoolean(model.bindingKey()+".read",autoRead).apply();
+    }
+    void disconnect(){
+        binding.auto(false);save();stop("已断开");
+    }
+    void forget(){
+        binding.clear();autoRead=true;
+        a.prefs.edit().remove(model.bindingKey()).remove(model.bindingKey()+".auto")
+            .remove(model.bindingKey()+".read").apply();
+        stop("已解除绑定");
+    }
+    void resume(){
+        if(!busy()&&binding.automatic())connectSaved();
+    }
+    void reconnect(){
+        if(!bound()||model.needsCode())return;
+        if(model.id==109)autoRead=true;
+        binding.auto(true);save();
+        if(!active())connectSaved();
+    }
+    void radioChanged(boolean on){
+        if(!on&&busy()&&!waitingForRadio){
+            stop("蓝牙已关闭");
+            waitingForRadio=binding.automatic();
+            if(waitingForRadio)message="蓝牙关闭 · 等待重连";
+        }else if(on&&waitingForRadio)connectSaved();
+    }
+    private void connectSaved(){
+        retryPending=waitingForRadio=false;
+        if(!center.foreground||!binding.automatic()||active()||model.id==109&&!autoRead)return;
+        if(!center.allowed()){stop("需要蓝牙权限");return;}
+        if(center.inUse(page,selected())){stop("地址已用于另一条连接");return;}
+        try{
+            BluetoothManager manager=a.getSystemService(BluetoothManager.class);
+            BluetoothAdapter adapter=manager==null?null:manager.getAdapter();
+            if(adapter==null){stop("蓝牙不可用");return;}
+            if(!adapter.isEnabled()){waitingForRadio=true;message="蓝牙关闭 · 等待重连";return;}
+            start(adapter.getRemoteDevice(selected()),null,false);
+        }catch(SecurityException denied){stop("需要蓝牙权限");}
+        catch(RuntimeException unavailable){lost("蓝牙暂不可用");}
+    }
+    private void lost(String reason){
+        stop(reason);
+        if(!binding.automatic()||!center.foreground||!center.allowed())return;
+        int delay=binding.retrySeconds();
+        if(delay<=0)return;
+        retryPending=true;
+        message=reason+" · "+delay+" 秒后重连";
+        a.timer.postDelayed(retry,delay*1000L);
+    }
     String state(){
         if(active()&&last>0&&SystemClock.elapsedRealtime()-last>=data.ttl)return "读数已过期";
+        if(!active()&&bound()&&model.needsCode())return message+" · 重连需配对";
         return message;
     }
     void stop(String reason){
+        a.timer.removeCallbacks(retry);retryPending=waitingForRadio=false;
         a.timer.removeCallbacks(timeout);a.timer.removeCallbacks(tick);
         a.timer.removeCallbacks(writeTimeout);
         BluetoothGatt old=gatt;
@@ -78,24 +174,40 @@ final class EspLink {
         }
         if(scanner!=null&&callback!=null)try{scanner.stopScan(callback);}catch(RuntimeException ignored){}
         scanner=null;callback=null;
+        if(!bound())binding.clear();
         step=0;mtu=23;last=0;message=reason;address="";data.clear();
         if(page==1)center.refreshWheel();
     }
     void start(BluetoothDevice device,byte[] code){
-        stop("正在连接");
+        start(device,code,true);
+    }
+    private void start(BluetoothDevice device,byte[] code,boolean explicit){
         try{
+            String id=device.getAddress();
+            if(model.id<=0||model.needsCode()!=(code!=null)||center.inUse(page,id)||
+                VehicleBinding.address(id).isEmpty()||bound()&&!matches(id)){
+                a.tell("请核对型号和绑定设备");return;
+            }
+            stop(bound()?"正在重连":"正在连接");
+            if(!binding.select(id,""))return;
+            if(bound()&&explicit){
+                if(model.needsCode()||model.id==109)autoRead=true;
+                if(!model.needsCode())binding.auto(true);
+                save();
+            }
             System.loadLibrary("awaken_telemetry");
             if(owners[page]!=null)owners[page].stop("已结束");
             resetProtocol(model.id,code);
             owners[page]=this;
-            address=device.getAddress();
-            if(model.id==110)dl=new EspDl();
+            address=id;
+            if(model.id==110)try{dl=new EspDl();}catch(Exception e){stop("加密会话不可用 · 请用热点");return;}
             if(model.id==109){broadcast(device);return;}
-            gatt=device.connectGatt(a,false,events,BluetoothDevice.TRANSPORT_LE);
+            gatt=device.connectGatt(a,binding.passive(),events,BluetoothDevice.TRANSPORT_LE);
             if(gatt==null)throw new IllegalStateException();
-            arm(16000);
+            arm(binding.passive()?binding.connectTimeoutMs():16000);
         }catch(LinkageError e){stop("当前架构缺少协议库");}
-        catch(Exception e){stop(model.id==110?"加密会话不可用 · 请用热点":"连接失败 · 检查蓝牙权限");}
+        catch(SecurityException e){stop("需要蓝牙权限");}
+        catch(RuntimeException e){lost("连接失败");}
         finally{if(code!=null)Arrays.fill(code,(byte)0);}
     }
     private void arm(long ms){
@@ -114,7 +226,7 @@ final class EspLink {
                 });
             }
             @Override public void onScanFailed(int error){
-                a.timer.post(()->{if(callback==this)stop("广播扫描失败");});
+                a.timer.post(()->{if(callback==this)lost("广播扫描失败");});
             }
         };
         scanner.startScan(java.util.Collections.singletonList(new ScanFilter.Builder().setDeviceAddress(address).build()),
@@ -122,7 +234,7 @@ final class EspLink {
         arm(30000);
     }
     private void receive(byte[] bytes){
-        if(!active()||bytes==null||bytes.length==0||bytes.length>512)return;
+        if(!active()||!autoRead||bytes==null||bytes.length==0||bytes.length>512)return;
         long now=SystemClock.elapsedRealtime();
         if(dl!=null){
             try{bytes=dl.receive(bytes,now);}catch(Exception e){stop("电岭会话校验失败");return;}
@@ -142,6 +254,19 @@ final class EspLink {
                 a.timer.removeCallbacks(tick);
                 a.timer.postDelayed(tick,model.interval(true));
             }
+            if(!data.verifies(model.id,now)){
+                if(page==1)center.refreshGear();
+                return;
+            }
+            if(!bound()){
+                if(center.inUse(page,address)||!binding.validate(address,"",true)){
+                    stop("设备地址冲突");return;
+                }
+                if(model.needsCode())binding.auto(false);
+                save();
+                a.tell(model.name+" 已绑定");
+            }
+            binding.recovered();
             last=now;
             if(page==1)center.refreshWheel();
             message=model.id==109?"广播在线":"正在读取";
@@ -152,7 +277,7 @@ final class EspLink {
         if(discovering)return;
         mtuPending=false;discovering=true;
         message="正在读取设备服务";
-        if(!gatt.discoverServices())stop("无法读取设备服务");
+        if(!gatt.discoverServices())lost("无法读取设备服务");
     }
     private void subscribe(){
         if(model.id==110&&mtu<82){stop("MTU 不足 · 请使用热点");return;}
@@ -177,14 +302,15 @@ final class EspLink {
         }
         rx=channels.rx;tx=channels.tx;aptPair=channels.aptPair();
         initTx=channels.dualWrite()?channels.init:tx;
+        if(!autoRead){idle();return;}
         message="正在订阅设备状态";
         BluetoothGattDescriptor ccc=rx.getDescriptor(CCC);
         byte[] enable=(rx.getProperties()&PROPERTY_NOTIFY)!=0?BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE:
             BluetoothGattDescriptor.ENABLE_INDICATION_VALUE;
-        if(!gatt.setCharacteristicNotification(rx,true)){stop("无法开启通知");return;}
+        if(!gatt.setCharacteristicNotification(rx,true)){lost("无法开启通知");return;}
         boolean accepted=Build.VERSION.SDK_INT>=33?gatt.writeDescriptor(ccc,enable)==BluetoothStatusCodes.SUCCESS:
             ccc.setValue(enable)&&gatt.writeDescriptor(ccc);
-        if(!accepted)stop("无法订阅状态");
+        if(!accepted)lost("无法订阅状态");
     }
     private boolean writeQuery(byte[] bytes,int type){
         // Avoid sharing the mutable notification value with a write on the same characteristic.
@@ -193,7 +319,7 @@ final class EspLink {
         return pending.setValue(bytes)&&gatt.writeCharacteristic(pending);
     }
     private void send(){
-        if(!active()||!ready||gatt==null)return;
+        if(!active()||!autoRead||!ready||gatt==null)return;
         long now=SystemClock.elapsedRealtime();
         // Never repeat a matching code before the first verified state reply.
         if(model.id==105&&step>0&&last==0)return;
@@ -210,24 +336,26 @@ final class EspLink {
                     int type=model.id==107||(pending.getProperties()&PROPERTY_WRITE_NO_RESPONSE)==0?
                         WRITE_TYPE_DEFAULT:WRITE_TYPE_NO_RESPONSE;
                     a.timer.postDelayed(writeTimeout,5000);
-                    if(!writeQuery(request,type)){stop("设备未接受查询");return;}
+                    if(!writeQuery(request,type)){lost("设备未接受查询");return;}
                 }
                 step++;
-            }catch(Exception e){stop("查询失败 · 请检查设备");return;}
+            }catch(SecurityException denied){stop("需要蓝牙权限");return;}
+            catch(Exception e){lost("查询失败 · 请检查设备");return;}
         }
         a.timer.postDelayed(tick,aptPair?600:model.interval(last>0));
     }
     private void run(BluetoothGatt g,Runnable task){
         a.timer.post(()->{
             if(!active()||gatt!=g)return;
-            try{task.run();}catch(RuntimeException e){stop("蓝牙不可用");}
+            try{task.run();}catch(SecurityException denied){stop("需要蓝牙权限");}
+            catch(RuntimeException e){lost("蓝牙不可用");}
         });
     }
     private final BluetoothGattCallback events=new BluetoothGattCallback(){
         @Override public void onConnectionStateChange(BluetoothGatt g,int status,int state){
             run(g,()->{
                 if(status!=0||state==BluetoothProfile.STATE_DISCONNECTED){
-                    stop(status!=0?"蓝牙断开 · "+status:"连接已断开");return;
+                    lost(status!=0?"蓝牙断开 · "+status:"连接已断开");return;
                 }
                 if(state==BluetoothProfile.STATE_CONNECTED&&!mtuPending&&!discovering){
                     mtuPending=true;message="正在协商 MTU";
@@ -239,12 +367,12 @@ final class EspLink {
             run(g,()->{if(status==0)mtu=size;if(rx==null)discover();});
         }
         @Override public void onServicesDiscovered(BluetoothGatt g,int status){
-            run(g,()->{if(status==0&&rx==null)subscribe();else if(status!=0)stop("服务发现失败");});
+            run(g,()->{if(status==0&&rx==null)subscribe();else if(status!=0)lost("服务发现失败");});
         }
         @Override public void onDescriptorWrite(BluetoothGatt g,BluetoothGattDescriptor d,int status){
             run(g,()->{
-                if(ready||d.getCharacteristic()!=rx||!d.getUuid().equals(CCC))return;
-                if(status!=0){stop("订阅失败");return;}
+                if(!autoRead||ready||d.getCharacteristic()!=rx||!d.getUuid().equals(CCC))return;
+                if(status!=0){lost("订阅失败");return;}
                 started=SystemClock.elapsedRealtime();ready=true;message=model.id==6?"等待速牛 F3":"等待状态帧";arm(15000);send();
             });
         }
@@ -252,7 +380,7 @@ final class EspLink {
             run(g,()->{
                 if(pending==null||c!=pending)return;
                 a.timer.removeCallbacks(writeTimeout);
-                if(status!=0){stop("设备拒绝查询");return;}
+                if(status!=0){lost("设备拒绝查询");return;}
                 pending=null;
                 if(Build.VERSION.SDK_INT<33&&(model.id==7||model.id==105))c.setValue(new byte[0]);
             });

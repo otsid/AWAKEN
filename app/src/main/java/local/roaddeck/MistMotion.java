@@ -2,6 +2,28 @@ package local.roaddeck;
 
 /** Only the portrait follows this clock. Speed, trip and GPS keep their real readings. */
 final class MistMotion {
+    // signedPower() has already discarded stale, cloud and unsigned samples.
+    // An incoming current at rest can be a charger. Do not claim regenerative braking.
+    enum Flow {
+        SPEED("车速"), OUTPUT("动力输出"), RETURN("能量回收"), INPUT("电池充入"), IDLE("待机");
+        final String label;
+        Flow(String label){this.label=label;}
+    }
+    static Flow flow(double watts,int speed){
+        if(!Double.isFinite(watts))return Flow.SPEED;
+        if(watts<0)return speed>0?Flow.RETURN:Flow.INPUT;
+        return watts>0?Flow.OUTPUT:Flow.IDLE;
+    }
+    static int bars(double watts,int speed,int count){
+        if(!Double.isFinite(watts))return Math.round(RideWindow.fraction(speed)*count);
+        double magnitude=Math.abs(watts);
+        return magnitude==0?0:Math.max(1,(int)Math.round(count*(magnitude/(magnitude+1000))));
+    }
+    static float phase(long now,Flow flow){
+        float t=(now%1600)/1600f;
+        return flow==Flow.RETURN||flow==Flow.INPUT?1-t:t;
+    }
+
     static final int LAST=119;
     private static final int FPS=24,CRUISE=99;
     private long last=-1,slowSince=-1;
